@@ -1556,7 +1556,39 @@ arrivalTime: returnSlice.arrival_time || lastReturnSegment.arriving_at || (lastR
                     Math.max(0, (returnSegments.length || 1) - 1) === 1 ? '1 Stop' : `${Math.max(0, (returnSegments.length || 1) - 1)} Stops`,
         };
       }
+
+            // ✅ Extract baggage directly from the Duffel slices
+            let extractedBaggage = 'Check airline policy';
       
+            const passengerBags = firstOutboundSegment?.passengers?.[0]?.baggages;
+            
+            // 1. Check standard passenger baggages
+            if (passengerBags && Array.isArray(passengerBags)) {
+              const checked = passengerBags.find((b: any) => b.type === 'checked');
+              if (checked) {
+                extractedBaggage = `${checked.quantity} checked bag${checked.quantity > 1 ? 's' : ''}`;
+              }
+            }
+      
+            // 2. Check traveler_pricings fallback (often used by Qatar/Emirates)
+            if (extractedBaggage === 'Check airline policy' && offer.traveler_pricings?.[0]?.fare_details_by_segment?.[0]?.included_checked_bags) {
+              const bags = offer.traveler_pricings[0].fare_details_by_segment[0].included_checked_bags;
+              if (bags?.quantity) {
+                extractedBaggage = `${bags.quantity} checked bag${bags.quantity > 1 ? 's' : ''}`;
+              }
+            }
+      
+            // 3. Check services array fallback
+            if (extractedBaggage === 'Check airline policy' && offer.services && Array.isArray(offer.services)) {
+              const baggageService = offer.services.find((s: any) => s.type === 'baggage');
+              if (baggageService) {
+                 const qty = baggageService.quantity || 1;
+                 extractedBaggage = `${qty} checked bag${qty > 1 ? 's' : ''}`;
+              }
+            }
+      
+
+
       results.push({
         id: offer.id ?? `duffel-${results.length}`,
         provider: 'duffel',
@@ -1569,7 +1601,7 @@ arrivalTime: returnSlice.arrival_time || lastReturnSegment.arriving_at || (lastR
         type: 'flights' as const,
         image: airlineLogo || `https://ui-avatars.com/api/?name=${airlineCode || airlineName}&background=33a8da&color=fff&length=2`,
         isRefundable: false,
-        baggage: 'Check airline policy',
+        baggage: extractedBaggage,
         airlineCode: airlineCode,
         flightNumber: flightNumber,
         departureAirport: outboundDepartureAirport,

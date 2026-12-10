@@ -498,9 +498,28 @@ const FlightDetails: React.FC<FlightDetailsProps> = ({
   const hasPenaltyRules = penaltyRules.length > 0;
   const hasAnyRules = hasFareRules || hasPenaltyRules;
 
-  const baggageInfo = transformedItem.freeBaggage || slices[0]?.freeBaggage || slices[0]?.segments?.[0]?.freeBaggage || null;
-  const baggageCount = baggageInfo?.BagCount || 0;
-  const baggageWeight = baggageInfo?.Weight || 0;
+  // ✅ Extract baggage for both Wakanow and Duffel
+  const baggageInfo = transformedItem.freeBaggage || 
+                      slices[0]?.freeBaggage || 
+                      slices[0]?.segments?.[0]?.freeBaggage || 
+                      slices[0]?.segments?.[0]?.passengers?.[0]?.baggages?.find((b: any) => b.type === 'checked') || 
+                      null;
+
+  let baggageCount = 0;
+  let baggageWeight = 0;
+
+  if (baggageInfo) {
+    // Handle Wakanow format
+    if (baggageInfo.BagCount !== undefined) {
+      baggageCount = baggageInfo.BagCount;
+      baggageWeight = baggageInfo.Weight || 23;
+    } 
+    // Handle Duffel format
+    else if (baggageInfo.quantity !== undefined) {
+      baggageCount = baggageInfo.quantity;
+      baggageWeight = 23; // Default weight since Duffel rarely provides weight in this array
+    }
+  }
 
 
   return (
@@ -676,16 +695,31 @@ const FlightDetails: React.FC<FlightDetailsProps> = ({
             </div>
             <p className="text-sm text-gray-500 mb-4">The total baggage included in the price</p>
             <div className="space-y-3.5">
-              {baggageCount > 0 && (
+              {baggageCount > 0 ? (
                 <div className="flex justify-between items-center py-2 px-4 bg-gray-50 rounded-lg border border-gray-100">
                   <div className="flex gap-3 items-start">
                     <Package size={18} className="text-gray-400 mt-0.5" />
                     <div>
-                      <p className="text-sm font-semibold text-gray-800">{baggageCount} checked bag{baggageCount > 1 ? 's' : ''}</p>
-                      <p className="text-xs text-gray-500">Max weight {baggageWeight || 23} kg</p>
+                      <p className="text-sm font-semibold text-gray-800">
+                        {baggageCount} checked bag{baggageCount > 1 ? 's' : ''}
+                      </p>
+                      <p className="text-xs text-gray-500">
+                        Max weight {baggageWeight} kg
+                      </p>
                     </div>
                   </div>
                   <span className="text-xs font-bold text-green-600 bg-green-50 px-3 py-1 rounded-full">Included</span>
+                </div>
+              ) : (
+                <div className="flex justify-between items-center py-2 px-4 bg-gray-50 rounded-lg border border-gray-100">
+                  <div className="flex gap-3 items-start">
+                    <Package size={18} className="text-gray-400 mt-0.5" />
+                    <div>
+                      <p className="text-sm font-semibold text-gray-800">Baggage not included</p>
+                      <p className="text-xs text-gray-500">Please check the airline's policy</p>
+                    </div>
+                  </div>
+                  <span className="text-xs font-bold text-gray-500 bg-gray-200 px-3 py-1 rounded-full">Check Policy</span>
                 </div>
               )}
             </div>

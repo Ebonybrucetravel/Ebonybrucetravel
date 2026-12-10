@@ -1108,11 +1108,35 @@ if (/^\d+h(\s\d+m)?$/.test(duration) && !/^0h\s*0+m$/.test(duration)) {
             priceCurrency = offer.currency || 'GBP';
           }
 
+          // ✅ RESTORED: Extract baggage directly from the Duffel slices
+          let extractedBaggage = offer.baggage;
+          if (!extractedBaggage && offer.slices && offer.slices.length > 0) {
+            const firstSegment = offer.slices[0].segments?.[0];
+            
+            // 1. Check standard passenger baggages
+            const passengerBags = firstSegment?.passengers?.[0]?.baggages;
+            if (passengerBags && Array.isArray(passengerBags)) {
+              const checked = passengerBags.find((b: any) => b.type === 'checked');
+              if (checked) {
+                extractedBaggage = `${checked.quantity} checked bag${checked.quantity > 1 ? 's' : ''}`;
+              }
+            }
+
+            // 2. Check traveler_pricings fallback (for Qatar/Duffel)
+            if (!extractedBaggage && offer.traveler_pricings?.[0]?.fare_details_by_segment?.[0]?.included_checked_bags) {
+              const bags = offer.traveler_pricings[0].fare_details_by_segment[0].included_checked_bags;
+              if (bags?.quantity) {
+                extractedBaggage = `${bags.quantity} checked bag${bags.quantity > 1 ? 's' : ''}`;
+              }
+            }
+          }
+
           processed.push({
             ...offer,
             originalPriceAmount: priceAmount,
             originalPriceCurrency: priceCurrency,
             displayPrice: '',
+            baggage: extractedBaggage, // ✅ Assign the extracted baggage text
             duration: formatDuration(offer.duration),
             returnFlight: offer.returnFlight
               ? { ...offer.returnFlight, duration: formatDuration(offer.returnFlight.duration) }
@@ -1603,7 +1627,12 @@ if (/^\d+h(\s\d+m)?$/.test(duration) && !/^0h\s*0+m$/.test(duration)) {
       return '';
     }
     
-  
+    // ✅ NEW: If the baggage is already a clean string like "2 checked bags", return it directly
+    if (flight.baggage && typeof flight.baggage === 'string' && !flight.baggage.startsWith('[')) {
+      return flight.baggage;
+    }
+
+    // ✅ Fallback: Handle if it's still an old JSON string
     if (flight.baggage) {
       try {
         const bags = JSON.parse(flight.baggage);
@@ -2878,9 +2907,9 @@ const hotelFilterOptions = useMemo(() => {
           {/* Footer */}
           <div className="mt-6 pt-4 border-t border-gray-100 flex items-center justify-between">
             <div className="flex items-center gap-4 flex-wrap">
-              {baggageText && (
+            {baggageText && (
                 <div className="flex items-center gap-1">
-                 <i className="fa-solid fa-circle-check text-gray-400" aria-hidden />
+                 <i className="fa-solid fa-suitcase text-gray-400" aria-hidden />
                   <span className="text-sm text-gray-500">{baggageText}</span>
                 </div>
               )}
