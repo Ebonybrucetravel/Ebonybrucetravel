@@ -20,14 +20,35 @@ interface FlightDetailsProps {
 
 const formatDurationDisplay = (duration?: string): string => {
   if (!duration) return '';
-  
-  if (duration.includes('.')) {
-    const parts = duration.split('.');
+
+  const raw = String(duration).trim();
+
+  // ✅ ISO 8601 duration: PT6H35M, PT23H10M, P1DT2H30M, etc.
+  if (/^P/i.test(raw)) {
+    const match = raw.match(
+      /^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/i
+    );
+    if (match) {
+      const days = parseInt(match[1] || '0', 10);
+      const hours = parseInt(match[2] || '0', 10);
+      const minutes = parseInt(match[3] || '0', 10);
+
+      const parts: string[] = [];
+      if (days > 0) parts.push(`${days}d`);
+      if (hours > 0) parts.push(`${hours}h`);
+      if (minutes > 0) parts.push(`${minutes}m`);
+      return parts.join(' ') || '';
+    }
+  }
+
+  // Wakanow "1.04:00:00" format (days.hh:mm:ss)
+  if (raw.includes('.')) {
+    const parts = raw.split('.');
     const days = parseInt(parts[0]);
     const timeParts = parts[1]?.split(':') || [];
     const hours = parseInt(timeParts[0]) || 0;
     const minutes = parseInt(timeParts[1]) || 0;
-    
+
     if (days > 0) {
       if (hours > 0 && minutes > 0) return `${days}d ${hours}h ${minutes}m`;
       if (hours > 0) return `${days}d ${hours}h`;
@@ -35,9 +56,10 @@ const formatDurationDisplay = (duration?: string): string => {
       return `${days}d`;
     }
   }
-  
-  if (duration.includes(':') && !duration.includes('.')) {
-    const parts = duration.split(':');
+
+  // Plain "HH:MM:SS"
+  if (raw.includes(':') && !raw.includes('.')) {
+    const parts = raw.split(':');
     if (parts.length === 3) {
       const hours = parseInt(parts[0]);
       const minutes = parseInt(parts[1]);
@@ -47,8 +69,8 @@ const formatDurationDisplay = (duration?: string): string => {
       return '';
     }
   }
-  
-  return duration;
+
+  return raw;
 };
 
 
@@ -149,6 +171,19 @@ const FlightDetails: React.FC<FlightDetailsProps> = ({
   const calculateDuration = (duration?: any) => {
     if (!duration) return '';
     return formatDurationDisplay(String(duration));
+  };
+
+  const calculateLayover = (arrival?: string, nextDeparture?: string): string => {
+    if (!arrival || !nextDeparture) return '';
+    const arr = new Date(arrival).getTime();
+    const dep = new Date(nextDeparture).getTime();
+    if (isNaN(arr) || isNaN(dep) || dep <= arr) return '';
+    const diffMin = Math.round((dep - arr) / 60000);
+    const hours = Math.floor(diffMin / 60);
+    const minutes = diffMin % 60;
+    if (hours > 0 && minutes > 0) return `${hours}h ${minutes}m`;
+    if (hours > 0) return `${hours}h`;
+    return `${minutes}m`;
   };
 
   useEffect(() => {
@@ -577,7 +612,10 @@ const FlightDetails: React.FC<FlightDetailsProps> = ({
                     {segments.map((segment: any, segIdx: number) => {
                       const isLast = segIdx === segments.length - 1;
                       const depDate = formatDate(segment.departing_at);
-                      const layoverDuration = !isLast ? calculateDuration(segment.duration) : null;
+                      const nextSegment = segments[segIdx + 1];
+                      const layoverDuration = !isLast && nextSegment
+                        ? calculateLayover(segment.arriving_at, nextSegment.departing_at)
+                        : null;
                       
 
                       const hasTechStop = segment.hasTechnicalStops && segment.technicalStops?.length > 0;
