@@ -1,11 +1,12 @@
 'use client';
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { loadStripe } from '@stripe/stripe-js';
 import { Elements, CardElement, useStripe, useElements } from '@stripe/react-stripe-js';
 import { config } from '@/lib/config';
 import { formatPrice } from '@/lib/utils';
 import type { Booking } from '@/lib/types';
 import { useBooking } from '@/hooks/useBooking';
+import { useLanguage } from '../../context/LanguageContext';
 
 const stripePromise = loadStripe(config.stripePublishableKey);
 
@@ -21,12 +22,55 @@ function PaymentForm({ booking, isGuest, voucherCode, onSuccess, onCancel }: Pay
   const stripe = useStripe();
   const elements = useElements();
   const { createPaymentIntent, pollBookingStatus } = useBooking();
+  const { currency, convertPrice, isLoadingRates } = useLanguage();
+  const [convertedTotal, setConvertedTotal] = useState<number>(0);
+const [isConverting, setIsConverting] = useState(false);
+const [conversionFailed, setConversionFailed] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<'idle' | 'paying' | 'confirming'>('idle');
   
   const amount = booking.finalAmount ?? booking.totalAmount;
-  const displayAmt = formatPrice(amount, booking.currency);
+
+  useEffect(() => {
+    const run = async () => {
+      const userCurrency = currency.code;
+      const originalCurrency = booking.currency || 'GBP';
+      const amt = amount || 0;
+  
+      if (amt <= 0) {
+        setConvertedTotal(0);
+        setConversionFailed(false);
+        return;
+      }
+  
+      if (userCurrency === originalCurrency) {
+        setConvertedTotal(amt);
+        setConversionFailed(false);
+        return;
+      }
+  
+      setIsConverting(true);
+      setConversionFailed(false);
+      try {
+        const converted = await convertPrice(amt, originalCurrency);
+        setConvertedTotal(converted ?? amt);
+      } catch (err) {
+        console.error('PaymentModal currency conversion failed:', err);
+        setConvertedTotal(amt);
+        setConversionFailed(true);
+      } finally {
+        setIsConverting(false);
+      }
+    };
+    run();
+  }, [amount, booking.currency, currency.code, convertPrice]);
+  
+  const displayAmt = isConverting
+    ? 'Converting...'
+    : conversionFailed
+      ? formatPrice(amount, booking.currency)
+      : formatPrice(convertedTotal, currency.code);
 
   // ✅ Helper to get email from multiple sources
   const getEmail = (): string => {

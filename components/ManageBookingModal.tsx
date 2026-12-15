@@ -5,6 +5,7 @@ import type { Booking } from '@/lib/types';
 import toast from 'react-hot-toast'; 
 import { getStoredAuthToken } from '@/lib/api';
 import { config } from '@/lib/config';
+import { useLanguage } from '../context/LanguageContext';
 
 interface ManageBookingModalProps {
   isOpen: boolean;
@@ -22,6 +23,7 @@ const ManageBookingModal: React.FC<ManageBookingModalProps> = ({
   onCancelClick
 }) => {
   const router = useRouter();
+  const { currency, convertPrice, isLoadingRates } = useLanguage();
 
   const [specialRequest, setSpecialRequest] = useState('');
   const [newCheckInDate, setNewCheckInDate] = useState('');
@@ -37,6 +39,9 @@ const ManageBookingModal: React.FC<ManageBookingModalProps> = ({
   const [hotelBookingId, setHotelBookingId] = useState<string | null>(null);
   const [dataLoaded, setDataLoaded] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [convertedTotal, setConvertedTotal] = useState<number>(0);
+const [isConverting, setIsConverting] = useState(false);
+const [conversionFailed, setConversionFailed] = useState(false);
 
   // ✅ FIXED: Extract provider IDs from booking data with correct priority
   useEffect(() => {
@@ -112,6 +117,42 @@ const ManageBookingModal: React.FC<ManageBookingModalProps> = ({
       setDataLoaded(false);
     }
   }, [isOpen, booking]);
+
+  useEffect(() => {
+    const run = async () => {
+      if (!booking) return;
+  
+      const userCurrency = currency.code;
+      const originalCurrency = booking.currency || 'GBP';
+      const amount = booking.totalAmount || 0;
+  
+      if (amount <= 0) {
+        setConvertedTotal(0);
+        setConversionFailed(false);
+        return;
+      }
+  
+      if (userCurrency === originalCurrency) {
+        setConvertedTotal(amount);
+        setConversionFailed(false);
+        return;
+      }
+  
+      setIsConverting(true);
+      setConversionFailed(false);
+      try {
+        const converted = await convertPrice(amount, originalCurrency);
+        setConvertedTotal(converted ?? amount);
+      } catch (err) {
+        console.error('Currency conversion failed in ManageBookingModal:', err);
+        setConvertedTotal(amount);
+        setConversionFailed(true);
+      } finally {
+        setIsConverting(false);
+      }
+    };
+    run();
+  }, [booking, booking?.totalAmount, booking?.currency, currency.code, convertPrice]);
 
   const fetchBookingDetails = async () => {
     if (!booking) return;
@@ -432,6 +473,17 @@ const ManageBookingModal: React.FC<ManageBookingModalProps> = ({
 
   if (!isOpen || !booking) return null;
 
+  if (isOpen && booking && isLoadingRates) {
+    return (
+      <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
+        <div className="bg-white w-full max-w-lg rounded-[20px] shadow-2xl p-8 text-center">
+          <div className="w-10 h-10 border-4 border-blue-50 border-t-[#33a8da] rounded-full animate-spin mx-auto mb-4"></div>
+          <p className="text-gray-500">Loading exchange rates...</p>
+        </div>
+      </div>
+    );
+  }
+
   // Check if we have the required IDs for updates
   const hasRequiredIds = !!(hotelOrderId && hotelBookingId);
   const showEditOptions = isHotel() && hasRequiredIds && dataLoaded;
@@ -678,8 +730,12 @@ const ManageBookingModal: React.FC<ManageBookingModalProps> = ({
           <div className="flex justify-between items-center px-2">
             <span className="text-sm font-bold text-gray-600">Total Amount</span>
             <span className="text-2xl font-black text-[#33a8da]">
-              {formatPrice(booking.totalAmount, booking.currency)}
-            </span>
+  {isConverting
+    ? 'Converting...'
+    : conversionFailed
+      ? formatPrice(booking.totalAmount, booking.currency)
+      : formatPrice(convertedTotal, currency.code)}
+</span>
           </div>
 
           {/* Cancellation Policy */}
