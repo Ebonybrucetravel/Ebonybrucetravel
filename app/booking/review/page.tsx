@@ -592,6 +592,116 @@ function processItemPrices(item: ExtendedSearchResult | null, currencyCode: stri
   return item;
 }
 
+
+function normalizeDuffelTermsForReview(item: ExtendedSearchResult | null): ExtendedSearchResult | null {
+  if (!item) return null;
+
+  const isDuffel =
+    item.provider?.toLowerCase() === 'duffel' ||
+    (typeof item.id === 'string' && item.id.startsWith('off_')) ||
+    !!(item as any).offer_request_id ||
+    !!(item as any).offer_id;
+
+  if (!isDuffel) return item;
+  if (item.terms_and_conditions?.TermsAndConditions?.length) return item;
+
+  // Unwrap Duffel shapes: { success, data: [...] } or { data: {...} }
+  let src: any =
+    (item as any).order ||
+    (item as any).realData ||
+    (item as any)._duffelData ||
+    (item as any).duffelData ||
+    item;
+
+  if (src?.data) {
+    src = Array.isArray(src.data) ? src.data[0] : src.data;
+  }
+  if (src?.data && (src.data.owner || src.data.slices || src.data.conditions)) {
+    src = src.data;
+  }
+
+  const terms: string[] = [];
+
+  const carriageUrl =
+    src?.owner?.conditions_of_carriage_url ||
+    src?.slices?.[0]?.segments?.[0]?.marketing_carrier?.conditions_of_carriage_url ||
+    src?.slices?.[0]?.segments?.[0]?.operating_carrier?.conditions_of_carriage_url;
+  if (carriageUrl) {
+    terms.push(`Airline Conditions of Carriage apply: ${carriageUrl}`);
+  }
+
+  const airlineName =
+    src?.owner?.name ||
+    src?.slices?.[0]?.segments?.[0]?.marketing_carrier?.name;
+  const fareBrand = src?.slices?.[0]?.fare_brand_name;
+  if (airlineName) {
+    terms.push(
+      `Operated by ${airlineName}${fareBrand ? ` — Fare: ${fareBrand}` : ''}.`
+    );
+  }
+
+  const refund = src?.conditions?.refund_before_departure;
+  if (refund) {
+    terms.push(
+      refund.allowed
+        ? `Refund before departure allowed${
+            refund.penalty_amount
+              ? ` (penalty: ${refund.penalty_currency || ''} ${refund.penalty_amount})`
+              : ''
+          }.`
+        : 'Refund before departure is not allowed.'
+    );
+  }
+
+  const change = src?.conditions?.change_before_departure;
+  if (change) {
+    terms.push(
+      change.allowed
+        ? `Changes before departure allowed${
+            change.penalty_amount && change.penalty_amount !== '0'
+              ? ` (penalty: ${change.penalty_currency || ''} ${change.penalty_amount})`
+              : ''
+          }.`
+        : 'Changes before departure are not allowed.'
+    );
+  }
+
+  const sliceCond = src?.slices?.[0]?.conditions;
+  if (sliceCond) {
+    if (sliceCond.priority_check_in) terms.push('Priority check-in included.');
+    if (sliceCond.priority_boarding) terms.push('Priority boarding included.');
+    if (sliceCond.advance_seat_selection) terms.push('Advance seat selection available.');
+  }
+
+  const firstSegPassenger = src?.slices?.[0]?.segments?.[0]?.passengers?.[0];
+  if (Array.isArray(firstSegPassenger?.baggages)) {
+    firstSegPassenger.baggages.forEach((b: any) => {
+      if (b?.type && b?.quantity) {
+        terms.push(`${b.quantity} ${String(b.type).replace('_', ' ')} baggage included.`);
+      }
+    });
+  }
+
+  if (Array.isArray(firstSegPassenger?.seat?.disclosures)) {
+    terms.push(...firstSegPassenger.seat.disclosures);
+  }
+
+  const paymentDue =
+    src?.payment_requirements?.payment_required_by ||
+    src?.payment_status?.payment_required_by;
+  if (paymentDue) {
+    const due = new Date(paymentDue);
+    if (!isNaN(due.getTime())) terms.push(`Payment required by ${due.toLocaleString()}.`);
+  }
+
+  return {
+    ...item,
+    terms_and_conditions: terms.length
+      ? { TermsAndConditions: terms, TermsAndConditionImportantNotice: '' }
+      : item.terms_and_conditions,
+  };
+}
+
 // ============================================================
 // ✅ HELPER: Check if item is an Amadeus hotel
 // ============================================================
@@ -984,7 +1094,7 @@ export default function BookingReviewPage() {
           setRestoredHotelItem(parsed as ExtendedSearchResult);
           
           const processed = processItemPrices(parsed, currency.code);
-          setEnhancedItem(processed);
+setEnhancedItem(normalizeDuffelTermsForReview(processed));
           
           sessionStorage.removeItem('selectedHotelForBooking');
           
@@ -1017,7 +1127,7 @@ export default function BookingReviewPage() {
     
     
     const processed = processItemPrices(item, currency.code);
-    return processed;
+return normalizeDuffelTermsForReview(processed);
   });
 
   const redirectToLogin = () => {
@@ -1095,7 +1205,7 @@ useEffect(() => {
         id: processed?.id,
         custom_messages: processed?.custom_messages,
       });
-      setEnhancedItem(processed);
+      setEnhancedItem(normalizeDuffelTermsForReview(processed));
       hasProcessedRef.current = true;
     }
     
@@ -1134,7 +1244,7 @@ useEffect(() => {
     });
     
     const processed = processItemPrices(item, currency.code);
-    setEnhancedItem(processed);
+    setEnhancedItem(normalizeDuffelTermsForReview(processed));
   }, [effectiveSelectedItem, currency.code]);
 
   const extendedItem = (enhancedItem || effectiveSelectedItem) as ExtendedSearchResult | null; 
@@ -1354,14 +1464,14 @@ provider: baseItem.provider || 'Premium Hotels',
     }
     
    
-    return {
+       return normalizeDuffelTermsForReview({
       ...baseItem,
       custom_messages: baseItem.custom_messages || [],
       cancellationPolicy: cancellationPolicy,
       policies: baseItem.policies || [],
       
       ...(baseItem.hotelId || baseItem.selectedRoomData ? { type: 'hotels' } : {}),
-    } as SearchResult;
+    } as ExtendedSearchResult) as SearchResult;
   };
 
 
