@@ -865,13 +865,120 @@ useEffect(() => {
   }, [passportRequired, isLoggedIn, extBooking, shouldSkipPassport]);
 
   useEffect(() => {
+    // 1. Wakanow / Hotelbeds
     if (extendedItem?.terms_and_conditions?.TermsAndConditions) {
       setDisplayedTerms(extendedItem.terms_and_conditions.TermsAndConditions);
-    } else if ((actualItem as any)?.terms_and_conditions?.TermsAndConditions) {
-      setDisplayedTerms((actualItem as any).terms_and_conditions.TermsAndConditions);
+      return;
     }
+    if ((actualItem as any)?.terms_and_conditions?.TermsAndConditions) {
+      setDisplayedTerms((actualItem as any).terms_and_conditions.TermsAndConditions);
+      return;
+    }
+  
+    // 2. Duffel — unwrap { success, data: [...] } or direct offer/order
+    let src: any =
+      (actualItem as any)?.order ||
+      (actualItem as any)?.realData ||
+      (actualItem as any)?._duffelData ||
+      (actualItem as any)?.duffelData ||
+      actualItem;
+  
+    // ✅ Unwrap API envelope: { success: true, data: [...] }
+    if (src?.data && Array.isArray(src.data) && src.data.length > 0) {
+      src = src.data[0];
+    }
+  
+    const duffelTerms: string[] = [];
+  
+    // Airline Conditions of Carriage URL
+    const carriageUrl =
+      src?.owner?.conditions_of_carriage_url ||
+      src?.slices?.[0]?.segments?.[0]?.marketing_carrier?.conditions_of_carriage_url ||
+      src?.slices?.[0]?.segments?.[0]?.operating_carrier?.conditions_of_carriage_url;
+  
+    if (carriageUrl) {
+      duffelTerms.push(`Airline Conditions of Carriage apply: ${carriageUrl}`);
+    }
+  
+    // Airline name & fare brand
+    const airlineName =
+      src?.owner?.name ||
+      src?.slices?.[0]?.segments?.[0]?.marketing_carrier?.name;
+    const fareBrand = src?.slices?.[0]?.fare_brand_name;
+  
+    if (airlineName) {
+      duffelTerms.push(
+        `Operated by ${airlineName}${fareBrand ? ` — Fare: ${fareBrand}` : ''}.`
+      );
+    }
+  
+    // Refund policy
+    const refund = src?.conditions?.refund_before_departure;
+    if (refund) {
+      duffelTerms.push(
+        refund.allowed
+          ? `Refund before departure allowed${
+              refund.penalty_amount
+                ? ` (penalty: ${refund.penalty_currency || ''} ${refund.penalty_amount})`
+                : ''
+            }.`
+          : 'Refund before departure is not allowed.'
+      );
+    }
+  
+    // Change policy
+    const change = src?.conditions?.change_before_departure;
+    if (change) {
+      duffelTerms.push(
+        change.allowed
+          ? `Changes before departure allowed${
+              change.penalty_amount && change.penalty_amount !== '0'
+                ? ` (penalty: ${change.penalty_currency || ''} ${change.penalty_amount})`
+                : ''
+            }.`
+          : 'Changes before departure are not allowed.'
+      );
+    }
+  
+    // Slice-level perks (priority check-in, priority boarding, seat selection)
+    const sliceCond = src?.slices?.[0]?.conditions;
+    if (sliceCond) {
+      if (sliceCond.priority_check_in) duffelTerms.push('Priority check-in included.');
+      if (sliceCond.priority_boarding) duffelTerms.push('Priority boarding included.');
+      if (sliceCond.advance_seat_selection)
+        duffelTerms.push('Advance seat selection available.');
+    }
+  
+    // Baggage allowance (from first segment passenger)
+    const firstSegPassenger = src?.slices?.[0]?.segments?.[0]?.passengers?.[0];
+    if (Array.isArray(firstSegPassenger?.baggages)) {
+      firstSegPassenger.baggages.forEach((b: any) => {
+        if (b?.type && b?.quantity) {
+          duffelTerms.push(
+            `${b.quantity} ${String(b.type).replace('_', ' ')} baggage included.`
+          );
+        }
+      });
+    }
+  
+    // Payment window
+    const paymentDue =
+      src?.payment_requirements?.payment_required_by ||
+      src?.payment_status?.payment_required_by;
+    if (paymentDue) {
+      const due = new Date(paymentDue);
+      if (!isNaN(due.getTime())) {
+        duffelTerms.push(`Payment required by ${due.toLocaleString()}.`);
+      }
+    }
+  
+    // Seat disclosures (if a seat is selected)
+    if (Array.isArray(firstSegPassenger?.seat?.disclosures)) {
+      duffelTerms.push(...firstSegPassenger.seat.disclosures);
+    }
+  
+    setDisplayedTerms(duffelTerms);
   }, [extendedItem, actualItem]);
-
   // ==================== PRICE CALCULATION ====================
   let basePrice = 0;
   let markupAmount = 0;

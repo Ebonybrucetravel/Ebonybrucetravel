@@ -480,6 +480,94 @@ const FlightDetails: React.FC<FlightDetailsProps> = ({
     }
   };
 
+  const duffelRules = useMemo(() => {
+    const rules: { fare: string[]; penalty: string[] } = { fare: [], penalty: [] };
+    if (!currentItem) return rules;
+  
+    // Unwrap Duffel envelope if present
+    let src: any =
+      currentItem.order ||
+      currentItem.realData ||
+      currentItem._duffelData ||
+      currentItem.duffelData ||
+      currentItem;
+  
+    if (src?.data && Array.isArray(src.data) && src.data.length > 0) {
+      src = src.data[0];
+    }
+  
+    // Conditions of carriage URL
+    const carriageUrl =
+      src?.owner?.conditions_of_carriage_url ||
+      src?.slices?.[0]?.segments?.[0]?.marketing_carrier?.conditions_of_carriage_url ||
+      src?.slices?.[0]?.segments?.[0]?.operating_carrier?.conditions_of_carriage_url;
+  
+    if (carriageUrl) {
+      rules.fare.push(`Airline Conditions of Carriage apply: ${carriageUrl}`);
+    }
+  
+    const airlineName =
+      src?.owner?.name ||
+      src?.slices?.[0]?.segments?.[0]?.marketing_carrier?.name;
+    const fareBrand = src?.slices?.[0]?.fare_brand_name;
+  
+    if (airlineName) {
+      rules.fare.push(
+        `Operated by ${airlineName}${fareBrand ? ` — Fare: ${fareBrand}` : ''}.`
+      );
+    }
+  
+    // Refund policy
+    const refund = src?.conditions?.refund_before_departure;
+    if (refund) {
+      rules.penalty.push(
+        refund.allowed
+          ? `Refund before departure allowed${
+              refund.penalty_amount
+                ? ` (penalty: ${refund.penalty_currency || ''} ${refund.penalty_amount})`
+                : ''
+            }.`
+          : 'Refund before departure is not allowed.'
+      );
+    }
+  
+    // Change policy
+    const change = src?.conditions?.change_before_departure;
+    if (change) {
+      rules.penalty.push(
+        change.allowed
+          ? `Changes before departure allowed${
+              change.penalty_amount && change.penalty_amount !== '0'
+                ? ` (penalty: ${change.penalty_currency || ''} ${change.penalty_amount})`
+                : ''
+            }.`
+          : 'Changes before departure are not allowed.'
+      );
+    }
+  
+    // Slice-level perks
+    const sliceCond = src?.slices?.[0]?.conditions;
+    if (sliceCond) {
+      if (sliceCond.priority_check_in) rules.fare.push('Priority check-in included.');
+      if (sliceCond.priority_boarding) rules.fare.push('Priority boarding included.');
+      if (sliceCond.advance_seat_selection)
+        rules.fare.push('Advance seat selection available.');
+    }
+  
+    // Baggage rules (also listed in T&C)
+    const firstSegPassenger = src?.slices?.[0]?.segments?.[0]?.passengers?.[0];
+    if (Array.isArray(firstSegPassenger?.baggages)) {
+      firstSegPassenger.baggages.forEach((b: any) => {
+        if (b?.type && b?.quantity) {
+          rules.fare.push(
+            `${b.quantity} ${String(b.type).replace('_', ' ')} baggage included.`
+          );
+        }
+      });
+    }
+  
+    return rules;
+  }, [currentItem]);
 
   if (isConverting || isLoadingRates) {
     return (
@@ -519,8 +607,14 @@ const FlightDetails: React.FC<FlightDetailsProps> = ({
     return total + (slice.segments?.length ? slice.segments.length - 1 : 0);
   }, 0);
   
-  const fareRules = transformedItem.fare_rules || [];
-  const penaltyRules = transformedItem.penalty_rules || [];
+  const fareRules = [
+    ...(transformedItem.fare_rules || []),
+    ...(duffelRules.fare || []),
+  ];
+  const penaltyRules = [
+    ...(transformedItem.penalty_rules || []),
+    ...(duffelRules.penalty || []),
+  ];
 
   const totalDuration = slices[0]?.duration || slices[0]?.tripDuration || '';
   const formattedDuration = calculateDuration(totalDuration);
