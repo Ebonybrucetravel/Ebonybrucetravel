@@ -735,6 +735,13 @@ export async function searchWakanowFlights(
 export async function selectWakanowFlight(
   selectData: string,
   targetCurrency: string = 'NGN',
+  meta?: {
+    BookingId?: string;
+    FareSourceCode?: string;
+    IsOneWay?: boolean;
+    ProductType?: string;
+    LongToken?: string;
+  },
 ): Promise<WakanowSelectResponse> {
   console.log('🛫 Select flight via backend');
   console.log('📝 SelectData length:', selectData?.length);
@@ -764,6 +771,11 @@ export async function selectWakanowFlight(
     body: {
       selectData: cleanedSelectData,
       targetCurrency,
+      BookingId: meta?.BookingId,
+      FareSourceCode: meta?.FareSourceCode,
+      IsOneWay: meta?.IsOneWay,
+      ProductType: meta?.ProductType,
+      LongToken: meta?.LongToken,
     },
   });
 
@@ -1036,8 +1048,18 @@ export function useWakanowSelect() {
   const [fullResponse, setFullResponse] =
     useState<WakanowSelectResponse | null>(null);
 
-  const select = useCallback(
-    async (selectDataParam: string, targetCurrency?: string) => {
+    const select = useCallback(
+      async (
+        selectDataParam: string,
+        targetCurrency?: string,
+        meta?: {
+          BookingId?: string;
+          FareSourceCode?: string;
+          IsOneWay?: boolean;
+          ProductType?: string;
+          LongToken?: string;
+        },
+      ) => {
       setLoading(true);
       setError(null);
 
@@ -1045,6 +1067,7 @@ export function useWakanowSelect() {
         const response = await selectWakanowFlight(
           selectDataParam,
           targetCurrency,
+          meta,
         );
         setFullResponse(response);
 

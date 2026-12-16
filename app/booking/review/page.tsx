@@ -851,7 +851,17 @@ const ensureTermsExist = async (item: ExtendedSearchResult): Promise<ExtendedSea
       });
       
       const { selectWakanowFlight } = await import('@/lib/wakanow-api');
-      const selectResult = await selectWakanowFlight(item.selectData, 'NGN');
+      const selectResult = await selectWakanowFlight(
+        item.selectData,
+        'NGN',
+        {
+          BookingId: (item as any).bookingId || (item as any).BookingId,
+          FareSourceCode: (item as any).fareSourceCode || (item as any).FareSourceCode,
+          IsOneWay: (item as any).isOneWay ?? (item as any).IsOneWay,
+          ProductType: 'FLIGHT',
+          LongToken: (item as any)._wakanowData?.longToken,
+        },
+      );
       
       console.log('🔍 ensureTermsExist - Backend selectResult:', selectResult);
       
