@@ -133,15 +133,33 @@ export class BookingWakanowController {
   })
   @ApiResponse({ status: 200, description: 'Flight pricing confirmed' })
   @ApiResponse({ status: 410, description: 'Flight no longer available or expired' })
-  async selectFlight(@Body() selectDto: SelectWakanowFlightDto) {
+  async selectFlight(@Body() selectDto: SelectWakanowFlightDto & {
+    BookingId?: string;
+    FareSourceCode?: string;
+    IsOneWay?: boolean;
+    ProductType?: string;
+    LongToken?: string;
+  }) {
     this.logger.log('Processing flight selection');
     this.logger.log(`SelectData length: ${selectDto.selectData?.length || 0}`);
+    this.logger.log(`LongToken length: ${(selectDto as any).LongToken?.length || (selectDto as any).longToken?.length || 0}`);
+    this.logger.log(`Companion fields: BookingId=${(selectDto as any).BookingId || '(none)'}, FareSourceCode=${(selectDto as any).FareSourceCode || '(none)'}, IsOneWay=${(selectDto as any).IsOneWay}`);
     
     try {
 
       this.validateSelectData(selectDto.selectData);
 
-      const result = await this.selectWakanowFlightUseCase.execute(selectDto);
+      // ✅ Forward LongToken + companion fields to the use case
+      const useCaseInput: any = {
+        ...selectDto,
+        BookingId: (selectDto as any).BookingId ?? (selectDto as any).bookingId,
+        FareSourceCode: (selectDto as any).FareSourceCode ?? (selectDto as any).fareSourceCode,
+        IsOneWay: (selectDto as any).IsOneWay ?? (selectDto as any).isOneWay,
+        ProductType: (selectDto as any).ProductType ?? (selectDto as any).productType,
+        LongToken: (selectDto as any).LongToken ?? (selectDto as any).longToken,
+      };
+
+      const result = await this.selectWakanowFlightUseCase.execute(useCaseInput);
       
       if (!result || !result.selectData) {
         throw new GoneException('Selected flight is no longer available. Please search again.');

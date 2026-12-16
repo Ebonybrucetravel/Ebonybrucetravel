@@ -14,7 +14,18 @@ export class SelectWakanowFlightUseCase {
   constructor(private readonly wakanowService: WakanowService) {}
 
   async execute(dto: SelectWakanowFlightDto) {
-    const { selectData, targetCurrency = 'NGN', searchParams, flightIndex } = dto;
+    // ✅ accept uppercase and lowercase forms
+    const selectData = dto.selectData ?? (dto as any).SelectData;
+    const targetCurrency =
+      dto.targetCurrency ?? (dto as any).TargetCurrency ?? 'NGN';
+    const { searchParams, flightIndex } = dto;
+
+    // ✅ new companion fields forwarded from controller
+    const bookingIdFromDto = (dto as any).BookingId ?? (dto as any).bookingId;
+    const fareSourceCodeFromDto = (dto as any).FareSourceCode ?? (dto as any).fareSourceCode;
+    const isOneWayFromDto = (dto as any).IsOneWay ?? (dto as any).isOneWay;
+    const productTypeFromDto = (dto as any).ProductType ?? (dto as any).productType;
+    const longTokenFromDto = (dto as any).LongToken ?? (dto as any).longToken;
 
     this.logger.log('Selecting Wakanow flight offer...');
     this.logger.log(`SelectData length: ${selectData?.length || 0}`);
@@ -29,7 +40,7 @@ export class SelectWakanowFlightUseCase {
 
     this.logger.log(`SelectData preview: ${selectData.substring(0, 50)}...`);
 
-    const selectDataVariants = this.generateSelectDataVariants(selectData);
+    const selectDataVariants = this.generateSelectDataVariants(selectData, longTokenFromDto);
     this.logger.log(`Generated ${selectDataVariants.length} SelectData variants to try`);
 
     let lastError: any = null;
@@ -47,6 +58,11 @@ export class SelectWakanowFlightUseCase {
           selectResponse = await this.wakanowService.selectFlight({
             SelectData: variant.data,
             TargetCurrency: targetCurrency,
+            BookingId: bookingIdFromDto,
+            FareSourceCode: fareSourceCodeFromDto,
+            IsOneWay: isOneWayFromDto,
+            ProductType: productTypeFromDto,
+            LongToken: longTokenFromDto, 
           });
 
           if (selectResponse) {
@@ -88,6 +104,11 @@ export class SelectWakanowFlightUseCase {
                     selectResponse = await this.wakanowService.selectFlight({
                       SelectData: matchingFlight.SelectData,
                       TargetCurrency: targetCurrency,
+                      BookingId: (matchingFlight as any).BookingId ?? bookingIdFromDto,
+                      FareSourceCode: (matchingFlight as any).FareSourceCode ?? fareSourceCodeFromDto,
+                      IsOneWay: (matchingFlight as any).IsOneWay ?? isOneWayFromDto,
+                      ProductType: productTypeFromDto,
+                      LongToken: longTokenFromDto,
                     });
                     
                     if (selectResponse) {
@@ -422,26 +443,33 @@ this.logger.log(`Long token length: ${longToken?.length || 0}`);
       }; 
     } 
 
-  private generateSelectDataVariants(originalSelectData: string): Array<{ name: string; data: string }> {
-    const variants: Array<{ name: string; data: string }> = [];
+    private generateSelectDataVariants(
+      originalSelectData: string,
+      longToken?: string,
+    ): Array<{ name: string; data: string }> {
+      const variants: Array<{ name: string; data: string }> = [];
   
-    variants.push({ name: 'Original', data: originalSelectData });
+      variants.push({ name: 'Original', data: originalSelectData });
   
-    const trimmed = originalSelectData.trim();
-    if (trimmed !== originalSelectData && trimmed.length > 10) {
-      variants.push({ name: 'Trimmed', data: trimmed });
-    }
-  
-
-    const compressed = originalSelectData.replace(/\s+/g, '');
-    if (compressed !== originalSelectData && compressed.length > 10) {
-      if (!variants.some(v => v.data === compressed)) {
-        variants.push({ name: 'Compressed', data: compressed });
+      const trimmed = originalSelectData.trim();
+      if (trimmed !== originalSelectData && trimmed.length > 10) {
+        variants.push({ name: 'Trimmed', data: trimmed });
       }
-    }
   
-    this.logger.log(`Generated ${variants.length} SelectData variants`);
-    return variants;
-  }
+      const compressed = originalSelectData.replace(/\s+/g, '');
+      if (compressed !== originalSelectData && compressed.length > 10) {
+        if (!variants.some(v => v.data === compressed)) {
+          variants.push({ name: 'Compressed', data: compressed });
+        }
+      }
+  
+      // ✅ try the long token if provided and distinct
+      if (longToken && longToken.length > 200 && !variants.some(v => v.data === longToken)) {
+        variants.push({ name: 'LongToken', data: longToken });
+      }
+  
+      this.logger.log(`Generated ${variants.length} SelectData variants`);
+      return variants;
+    }
 }
   

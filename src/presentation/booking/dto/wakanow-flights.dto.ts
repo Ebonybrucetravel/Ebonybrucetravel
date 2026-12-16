@@ -141,6 +141,35 @@ export class SelectWakanowFlightDto {
   @IsOptional()
   @IsNumber()
   flightIndex?: number;
+
+    // ✅ Long token (3252 chars) from a previous select response — used as fallback variant
+    @ApiPropertyOptional({
+      description: 'Long token from a previous select response (fallback SelectData variant)',
+    })
+    @IsOptional()
+    @IsString()
+    LongToken?: string;
+  
+    // ✅ Companion fields from the search item — required by Wakanow /select for some offers
+    @ApiPropertyOptional({ description: 'BookingId from search results' })
+    @IsOptional()
+    @IsString()
+    BookingId?: string;
+  
+    @ApiPropertyOptional({ description: 'FareSourceCode from search results' })
+    @IsOptional()
+    @IsString()
+    FareSourceCode?: string;
+  
+    @ApiPropertyOptional({ description: 'Whether the search was one-way', example: false })
+    @IsOptional()
+    @IsBoolean()
+    IsOneWay?: boolean;
+  
+    @ApiPropertyOptional({ description: 'Product type (e.g. FLIGHT)', example: 'FLIGHT' })
+    @IsOptional()
+    @IsString()
+    ProductType?: string;
 }
 
 export class PriceBreakdownDto {

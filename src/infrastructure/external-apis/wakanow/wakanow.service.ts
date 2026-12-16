@@ -145,6 +145,7 @@ export interface WakanowSelectRequest {
   FareSourceCode?: string;   
   IsOneWay?: boolean;        
   ProductType?: string; 
+  LongToken?: string;   
 }
 
 export interface WakanowCustomMessage {
@@ -324,15 +325,18 @@ export class WakanowService {
   private readonly SEARCH_CACHE_TTL = 5 * 60 * 1000; // 5 minutes
 
   constructor(private configService: ConfigService) {
-    this.serviceUrl = this.configService.get<string>('WAKANOW_SERVICE_URL') || '';
-    this.username = this.configService.get<string>('WAKANOW_USERNAME') || '';
-    this.password = this.configService.get<string>('WAKANOW_PASSWORD') || '';
+    this.serviceUrl = (this.configService.get<string>('WAKANOW_SERVICE_URL') || '').trim();
+    this.username = (this.configService.get<string>('WAKANOW_USERNAME') || '').trim();
+    this.password = (this.configService.get<string>('WAKANOW_PASSWORD') || '').trim();
 
     if (!this.serviceUrl || !this.username || !this.password) {
       this.logger.warn(
         '⚠️  Wakanow credentials not fully configured. Set WAKANOW_SERVICE_URL, WAKANOW_USERNAME, WAKANOW_PASSWORD.',
       );
     }
+    this.logger.log(
+      `🔑 WAKANOW config → url=${this.serviceUrl} user=${this.username} passLen=${this.password?.length}`,
+    );
   }
 
   private async fetchWithRetry(
@@ -367,6 +371,15 @@ export class WakanowService {
     this.logger.log('Generating new Wakanow API token...');
 
     try {
+      const tokenBody = new URLSearchParams({
+        grant_type: 'password',
+        username: this.username,
+        password: this.password,
+      }).toString();
+
+      
+      this.logger.log(`[token] POST ${this.serviceUrl}/token body=${tokenBody}`);
+
       const response = await this.fetchWithRetry(`${this.serviceUrl}/token`, {
         method: 'POST',
         headers: {
@@ -374,12 +387,9 @@ export class WakanowService {
           'Content-Type': 'application/x-www-form-urlencoded',
           Connection: 'close',
         },
-        body: new URLSearchParams({
-          grant_type: 'password',
-          username: this.username,
-          password: this.password,
-        }).toString(),
+        body: tokenBody,
       });
+
 
       if (!response.ok) {
         const errorText = await response.text();
@@ -730,8 +740,11 @@ export class WakanowService {
 
     const headers = await this.getAuthHeaders();
     
-    // ✅ Only use valid variants
-    const variants = this.generateSelectDataVariants(request.SelectData);
+     
+       const variants = this.generateSelectDataVariants(
+        request.SelectData,
+        request.LongToken,
+      );
     this.logger.log(`Generated ${variants.length} SelectData variants to try`);
 
     let lastError: any = null;
@@ -824,10 +837,22 @@ export class WakanowService {
 
        
           if (response.status >= 500) {
+            const lower = (errorText || '').toLowerCase();
+            const isBadRequestFromWakanow =
+              lower.includes('bad request') || lower.includes('invalid');
+  
+            if (isBadRequestFromWakanow) {
+              this.logger.warn(`Wakanow 500/Bad Request on ${variant.name} — trying next variant`);
+              lastError = new BadRequestException(
+                'Unable to confirm flight pricing. Please try again.',
+              );
+              continue;
+            }
+  
             this.logger.error(`Server error: ${response.status} - ${errorText}`);
             throw new HttpException(
               'Wakanow flight selection service is temporarily unavailable',
-              HttpStatus.SERVICE_UNAVAILABLE
+              HttpStatus.SERVICE_UNAVAILABLE,
             );
           }
 
@@ -879,18 +904,25 @@ export class WakanowService {
   }
 
   
-  private generateSelectDataVariants(originalSelectData: string): Array<{ name: string; data: string }> {
+  private generateSelectDataVariants(
+    originalSelectData: string,
+    longToken?: string,
+  ): Array<{ name: string; data: string }> {
     const variants: Array<{ name: string; data: string }> = [];
 
     variants.push({ name: 'Original', data: originalSelectData });
-
 
     const trimmed = originalSelectData.trim();
     if (trimmed !== originalSelectData && trimmed.length > 10) {
       variants.push({ name: 'Trimmed', data: trimmed });
     }
 
-    this.logger.log(`Generated ${variants.length} valid SelectData variants (original + trimmed)`);
+    // ✅ try the long token if provided
+    if (longToken && longToken.length > 200 && longToken !== originalSelectData) {
+      variants.push({ name: 'LongToken', data: longToken });
+    }
+
+    this.logger.log(`Generated ${variants.length} valid SelectData variants`);
     return variants;
   }
 
