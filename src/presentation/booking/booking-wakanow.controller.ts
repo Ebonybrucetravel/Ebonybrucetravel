@@ -149,7 +149,7 @@ export class BookingWakanowController {
 
       this.validateSelectData(selectDto.selectData);
 
-      // ✅ Forward LongToken + companion fields to the use case
+   
       const useCaseInput: any = {
         ...selectDto,
         BookingId: (selectDto as any).BookingId ?? (selectDto as any).bookingId,
@@ -157,9 +157,11 @@ export class BookingWakanowController {
         IsOneWay: (selectDto as any).IsOneWay ?? (selectDto as any).isOneWay,
         ProductType: (selectDto as any).ProductType ?? (selectDto as any).productType,
         LongToken: (selectDto as any).LongToken ?? (selectDto as any).longToken,
+        searchParams: (selectDto as any).searchParams, 
       };
 
       const result = await this.selectWakanowFlightUseCase.execute(useCaseInput);
+      
       
       if (!result || !result.selectData) {
         throw new GoneException('Selected flight is no longer available. Please search again.');

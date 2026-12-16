@@ -92,7 +92,8 @@ export class SelectWakanowFlightUseCase {
               this.logger.log('🔄 Auto-refreshing search to get new selectData...');
               
               try {
-                const freshResults = await this.wakanowService.searchFlights(searchParams);
+                const mappedSearchParams = this.mapSearchParamsToWakanowRequest(searchParams, targetCurrency);
+                const freshResults = await this.wakanowService.searchFlights(mappedSearchParams);
                 
                 if (freshResults && freshResults.length > 0) {
                   const idx = flightIndex || 0;
@@ -471,5 +472,121 @@ this.logger.log(`Long token length: ${longToken?.length || 0}`);
       this.logger.log(`Generated ${variants.length} SelectData variants`);
       return variants;
     }
+      /**
+   * Map the frontend `useSearch()` searchParams shape into the shape that
+   * WakanowService.searchFlights() expects.
+   */
+  private mapSearchParamsToWakanowRequest(
+    sp: any,
+    targetCurrency: string,
+  ): any {
+    if (!sp) {
+      throw new BadRequestException('Missing searchParams for auto-refresh');
+    }
+
+    // Some senders may already have sent the Wakanow shape — pass through.
+    if (sp.FlightSearchType && Array.isArray(sp.Itineraries)) {
+      return sp;
+    }
+
+    // ── Segments ───────────────────────────────────────────────
+    const segments: Array<{ from: string; to: string; date: string }> =
+      Array.isArray(sp.segments)
+        ? sp.segments
+        : Array.isArray(sp.itineraries)
+          ? sp.itineraries.map((i: any) => ({
+              from: i.from ?? i.Departure ?? i.fromCode ?? '',
+              to: i.to ?? i.Destination ?? i.toCode ?? '',
+              date: i.date ?? i.DepartureDate ?? i.departureDate ?? '',
+            }))
+          : [];
+
+    // ── Trip type ──────────────────────────────────────────────
+    let flightSearchType: 'Oneway' | 'Return' | 'Multidestination' = 'Oneway';
+    const typeStr = (sp.FlightSearchType || sp.tripType || sp.type || '')
+      .toString()
+      .toLowerCase();
+    if (typeStr.includes('return') || (segments.length === 2 && sp.isRoundTrip)) {
+      flightSearchType = 'Return';
+    } else if (typeStr.includes('multi') || segments.length > 2) {
+      flightSearchType = 'Multidestination';
+    } else if (sp.isOneWay === false || sp.returnDate) {
+      flightSearchType = 'Return';
+    }
+
+    // ── Passengers ─────────────────────────────────────────────
+    let adults = 1;
+    let children = 0;
+    let infants = 0;
+    if (typeof sp.passengers === 'number') {
+      adults = sp.passengers || 1;
+    } else if (sp.passengers && typeof sp.passengers === 'object') {
+      adults = sp.passengers.adults ?? sp.passengers.Adults ?? 1;
+      children = sp.passengers.children ?? sp.passengers.Children ?? 0;
+      infants = sp.passengers.infants ?? sp.passengers.Infants ?? 0;
+    } else if (typeof sp.adults === 'number') {
+      adults = sp.adults;
+      children = sp.children ?? 0;
+      infants = sp.infants ?? 0;
+    }
+
+    // ── Cabin class → Wakanow Ticketclass ──────────────────────
+    const cabinRaw = (
+      sp.Ticketclass ||
+      sp.ticketClass ||
+      sp.cabinClass ||
+      sp.cabin ||
+      'economy'
+    )
+      .toString()
+      .toLowerCase();
+    let ticketclass: 'F' | 'C' | 'W' | 'Y' = 'Y';
+    if (cabinRaw === 'f' || cabinRaw.includes('first')) ticketclass = 'F';
+    else if (cabinRaw === 'c' || cabinRaw.includes('business')) ticketclass = 'C';
+    else if (cabinRaw === 'w' || cabinRaw.includes('premium')) ticketclass = 'W';
+    else ticketclass = 'Y';
+
+    // ── Itineraries ────────────────────────────────────────────
+    const itineraries = segments.map((seg) => ({
+      Departure: (seg.from || '').toString().toUpperCase().trim(),
+      Destination: (seg.to || '').toString().toUpperCase().trim(),
+      DepartureDate: this.toMMDDYYYY(seg.date),
+    }));
+
+    if (itineraries.length === 0) {
+      throw new BadRequestException(
+        'searchParams had no usable segments for auto-refresh',
+      );
+    }
+
+    return {
+      FlightSearchType: flightSearchType,
+      Ticketclass: ticketclass,
+      Adults: Number(adults) || 1,
+      Children: Number(children) || 0,
+      Infants: Number(infants) || 0,
+      TargetCurrency: targetCurrency || sp.TargetCurrency || 'NGN',
+      Itineraries: itineraries,
+    };
+  }
+
+  /** Convert YYYY-MM-DD, ISO, or Date → MM/DD/YYYY (Wakanow's format). */
+  private toMMDDYYYY(date: string | Date | undefined): string {
+    if (!date) return '';
+    const s = date.toString().trim();
+    if (/^\d{2}\/\d{2}\/\d{4}$/.test(s)) return s; // already MM/DD/YYYY
+    const isoMatch = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (isoMatch) {
+      return `${isoMatch[2]}/${isoMatch[3]}/${isoMatch[1]}`;
+    }
+    const d = new Date(s);
+    if (!isNaN(d.getTime())) {
+      const mm = String(d.getMonth() + 1).padStart(2, '0');
+      const dd = String(d.getDate()).padStart(2, '0');
+      const yyyy = d.getFullYear();
+      return `${mm}/${dd}/${yyyy}`;
+    }
+    return s;
+  }
 }
   
