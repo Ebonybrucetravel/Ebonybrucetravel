@@ -831,10 +831,11 @@ const isDomesticFlight = (origin: string, destination: string): boolean => {
   return !!normalizedOrigin && !!normalizedDest && normalizedOrigin === normalizedDest;
 };
 
-const ensureTermsExist = async (item: ExtendedSearchResult): Promise<ExtendedSearchResult> => {
-  const termsExist = !!(item.terms_and_conditions?.TermsAndConditions && item.terms_and_conditions.TermsAndConditions.length > 0);
-  
-  if (termsExist) {
+const ensureTermsExist = async (
+  item: ExtendedSearchResult,
+  searchParams?: any,
+): Promise<ExtendedSearchResult> => {
+  if (!item.isWakanow || !item.selectData) {
     return item;
   }
   
@@ -860,6 +861,7 @@ const ensureTermsExist = async (item: ExtendedSearchResult): Promise<ExtendedSea
           IsOneWay: (item as any).isOneWay ?? (item as any).IsOneWay,
           ProductType: 'FLIGHT',
           LongToken: (item as any)._wakanowData?.longToken,
+          searchParams, 
         },
       );
       
@@ -1179,51 +1181,75 @@ return normalizeDuffelTermsForReview(processed);
     return { expired: false };
   };
 
-// ✅ Fetch terms for Wakanow flights - runs ONCE when selectedItem changes
-useEffect(() => {
-  const loadTerms = async () => {
-    if (!selectedItem || hasFetchedTermsRef.current) return;
-    
-    const item = selectedItem as ExtendedSearchResult;
-    
-    if (item.isWakanow) {
-      const { expired, timeRemaining } = checkWakanowSelection();
-      if (expired) {
-        toast.error(
-          'Your flight selection has expired. Please search for flights again.',
-          { duration: 5000 }
-        );
-        sessionStorage.removeItem('wakanow_selection_time');
-        setTimeout(() => {
-          router.push('/search');
-        }, 3000);
+  useEffect(() => {
+    hasFetchedTermsRef.current = false;
+    hasProcessedRef.current = false;
+  }, [selectedItem?.id]);
+
+  useEffect(() => {
+    const loadTerms = async () => {
+      if (!selectedItem || hasFetchedTermsRef.current) return;
+  
+      const item = selectedItem as ExtendedSearchResult;
+  
+      if (item.isWakanow) {
+        const { expired, timeRemaining } = checkWakanowSelection();
+        if (expired) {
+          toast.error(
+            'Your flight selection has expired. Please search for flights again.',
+            { duration: 5000 }
+          );
+          sessionStorage.removeItem('wakanow_selection_time');
+          setTimeout(() => router.push('/search'), 3000);
+          return;
+        }
+  
+        if (timeRemaining !== undefined && timeRemaining < 10) {
+          toast.error(
+            `Your flight selection expires in ${Math.round(timeRemaining)} minutes. Please complete your booking soon.`,
+            { duration: 5000 }
+          );
+        }
+  
+        // ✅ NEW: actually fetch terms + tokens, passing searchParams
+        setIsFetchingTerms(true);
+        try {
+          const enriched = await ensureTermsExist(item, searchParams);
+          const processed = processItemPrices(enriched, currency.code);
+          setEnhancedItem(normalizeDuffelTermsForReview(processed));
+          hasProcessedRef.current = true;
+          hasFetchedTermsRef.current = true;
+        } catch (e: any) {
+          if (e.message === 'SELECTION_EXPIRED') {
+            toast.error('Your flight selection has expired. Please search again.');
+            sessionStorage.removeItem('wakanow_selection_time');
+            setTimeout(() => router.push('/search'), 3000);
+            return;
+          }
+          console.error('ensureTermsExist failed:', e);
+          // fall through — still show the item without terms
+          const processed = processItemPrices(item, currency.code);
+          setEnhancedItem(normalizeDuffelTermsForReview(processed));
+          hasProcessedRef.current = true;
+          hasFetchedTermsRef.current = true;
+        } finally {
+          setIsFetchingTerms(false);
+        }
         return;
       }
-      
-      if (timeRemaining !== undefined && timeRemaining < 10) {
-        toast.error(
-          `Your flight selection expires in ${Math.round(timeRemaining)} minutes. Please complete your booking soon.`,
-          { duration: 5000 }
-        );
-      }
-    }
-    
-
-    if (!enhancedItem) {
-      const processed = processItemPrices(item, currency.code);
-      console.log('💰 Setting enhancedItem:', {
-        id: processed?.id,
-        custom_messages: processed?.custom_messages,
-      });
-      setEnhancedItem(normalizeDuffelTermsForReview(processed));
-      hasProcessedRef.current = true;
-    }
-    
-    hasFetchedTermsRef.current = true;
-  };
   
-  loadTerms();
-}, [selectedItem, enhancedItem, router, currency.code]);
+      // Non-Wakanow path (unchanged)
+      if (!enhancedItem) {
+        const processed = processItemPrices(item, currency.code);
+        setEnhancedItem(normalizeDuffelTermsForReview(processed));
+        hasProcessedRef.current = true;
+      }
+  
+      hasFetchedTermsRef.current = true;
+    };
+  
+    loadTerms();
+  }, [selectedItem, enhancedItem, router, currency.code, searchParams]); 
 
 
   // ✅ Store selection time when Wakanow flight is selected (UNCHANGED)
@@ -1241,18 +1267,16 @@ useEffect(() => {
   useLayoutEffect(() => {
     const item = effectiveSelectedItem as ExtendedSearchResult;
     if (!item) return;
-    
-    // ✅ Only update if the currency changed or if enhancedItem is null
+  
+   
+    if (item.isWakanow && (item as any)._wakanowData?.booking_id && enhancedItem) {
+      return;
+    }
+  
     if (enhancedItem && enhancedItem.currency === currency.code && enhancedItem.totalAmount === item.totalAmount) {
       return;
     }
-    
-    console.log('🔄 useLayoutEffect - Processing item:', {
-      id: item.id,
-      totalAmount: item.totalAmount,
-      selectedRoomType: item.selectedRoomType,
-    });
-    
+  
     const processed = processItemPrices(item, currency.code);
     setEnhancedItem(normalizeDuffelTermsForReview(processed));
   }, [effectiveSelectedItem, currency.code]);
@@ -2335,7 +2359,6 @@ if (isCar) {
     try {
       let bookingItem = extendedItem;
       
-      // ✅ Wakanow terms fetch (UNCHANGED)
       if (isFlight && extendedItem.isWakanow) {
         try {
           const { expired } = checkWakanowSelection();
@@ -2345,41 +2368,50 @@ if (isCar) {
               { duration: 5000 }
             );
             sessionStorage.removeItem('wakanow_selection_time');
-            setTimeout(() => {
-              router.push('/search');
-            }, 3000);
+            setTimeout(() => router.push('/search'), 3000);
             return;
           }
-          
-          bookingItem = extendedItem;
-          if (bookingItem !== extendedItem) {
+
+          // ✅ Only refresh when tokens are stale (>50 min) or missing —
+          // avoids a second /select and a second held BookingId.
+          const selectionTime = parseInt(
+            sessionStorage.getItem('wakanow_selection_time') || '0',
+            10
+          );
+          const ageMin = selectionTime
+            ? (Date.now() - selectionTime) / 1000 / 60
+            : 999;
+          const hasTokens =
+            (extendedItem as any)._wakanowData?.booking_id &&
+            (extendedItem as any)._wakanowData?.longToken;
+
+          if (!hasTokens || ageMin > 50) {
+            bookingItem = await ensureTermsExist(extendedItem, searchParams);
             const processed = processItemPrices(bookingItem, currency.code);
             setEnhancedItem(processed);
             bookingItem = processed || bookingItem;
+          } else {
+            bookingItem = extendedItem;
           }
         } catch (termsError: any) {
           console.error('Terms fetch error in payment:', termsError);
-          
-          if (termsError.message === 'SELECTION_EXPIRED' || 
-              termsError.message?.toLowerCase().includes('expired') || 
-              termsError.message?.toLowerCase().includes('search again')) {
-            
+
+          if (
+            termsError.message === 'SELECTION_EXPIRED' ||
+            termsError.message?.toLowerCase().includes('expired') ||
+            termsError.message?.toLowerCase().includes('search again')
+          ) {
             toast.error(
               'Your flight selection has expired. Please search for flights again.',
               { duration: 5000 }
             );
-            
             sessionStorage.removeItem('wakanow_selection_time');
-            
-            setTimeout(() => {
-              router.push('/search');
-            }, 3000);
+            setTimeout(() => router.push('/search'), 3000);
             return;
           }
           throw termsError;
         }
-      }
-  
+      }  
       const origin = bookingItem.origin || bookingItem.departureAirport || bookingItem.bookingData?.origin;
       const destination = bookingItem.destination || bookingItem.arrivalAirport || bookingItem.bookingData?.destination;
       const isDomesticFlightResult = origin && destination && isDomesticFlight(origin, destination);

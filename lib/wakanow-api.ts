@@ -741,6 +741,7 @@ export async function selectWakanowFlight(
     IsOneWay?: boolean;
     ProductType?: string;
     LongToken?: string;
+    searchParams?: any; 
   },
 ): Promise<WakanowSelectResponse> {
   console.log('🛫 Select flight via backend');
@@ -776,6 +777,7 @@ export async function selectWakanowFlight(
       IsOneWay: meta?.IsOneWay,
       ProductType: meta?.ProductType,
       LongToken: meta?.LongToken,
+      searchParams: meta?.searchParams, 
     },
   });
 
@@ -1058,6 +1060,7 @@ export function useWakanowSelect() {
           IsOneWay?: boolean;
           ProductType?: string;
           LongToken?: string;
+          searchParams?: any;    
         },
       ) => {
       setLoading(true);
