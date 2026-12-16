@@ -966,6 +966,29 @@ export class WakanowService {
     const headers = await this.getAuthHeaders();
 
     try {
+      // 1. Log what's actually being sent (BookingData length etc.)
+      this.logger.log(`📖 /book BookingId=${request.BookingId}`);
+      this.logger.log(`📖 /book BookingItemModels[0]=`, {
+        ProductType: request.BookingItemModels?.[0]?.ProductType,
+        BookingId: request.BookingItemModels?.[0]?.BookingId,
+        TargetCurrency: request.BookingItemModels?.[0]?.TargetCurrency,
+        BookingDataLength: request.BookingItemModels?.[0]?.BookingData?.length,
+        BookingDataFirst40: request.BookingItemModels?.[0]?.BookingData?.substring(0, 40),
+      });
+      this.logger.log(`📖 /book PassengerDetails[0]=`, {
+        ...request.PassengerDetails?.[0],
+        PassportNumber: request.PassengerDetails?.[0]?.PassportNumber ? '***' : '',
+      });
+
+      // 2. Clean BookingData (Wakanow wants a single-line base64, no whitespace)
+      if (request.BookingItemModels) {
+        for (const m of request.BookingItemModels) {
+          if (typeof m.BookingData === 'string') {
+            m.BookingData = m.BookingData.replace(/\s+/g, '');
+          }
+        }
+      }
+
       const response = await this.fetchWithRetry(`${this.serviceUrl}/api/flight/book`, {
         method: 'POST',
         headers,
@@ -974,6 +997,8 @@ export class WakanowService {
 
       if (!response.ok) {
         const errorText = await response.text();
+       
+        this.logger.error(`🚨 RAW Wakanow /book error (${response.status}): ${errorText}`);
         this.handleApiError(response, errorText, 'Flight booking');
       }
 

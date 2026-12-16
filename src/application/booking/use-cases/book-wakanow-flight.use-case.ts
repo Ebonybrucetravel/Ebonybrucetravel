@@ -103,7 +103,7 @@ export class BookWakanowFlightUseCase {
       PassengerDetails: initialWakanowPassengers,
       BookingItemModels: [
         {
-          ProductType: 'Flight',
+          ProductType: 'FLIGHT',
           BookingData: heldSelectData, // ← Use the DTO's selectData
           BookingId: bookingId,
           TargetCurrency: targetCurrency,
