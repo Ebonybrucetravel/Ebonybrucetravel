@@ -1472,22 +1472,37 @@ if (productType === "FLIGHT_INTERNATIONAL" || productType === "FLIGHT_DOMESTIC")
       try {
         const { selectWakanowFlight } = await import('@/lib/wakanow-api');
         const refreshResult = await selectWakanowFlight(body.selectData, 'NGN');
-
+    
         const longBlob =
-          (refreshResult?.data as any)?.longToken ||           
+          (refreshResult?.data as any)?.longToken ||
           (refreshResult?.data as any)?.wakanowSelectData ||
           (refreshResult?.data as any)?.bookingData ||
           (refreshResult?.data as any)?.selectData;
-
+    
+        const newBookingId =
+          (refreshResult?.data as any)?.booking_id ||
+          (refreshResult?.data as any)?.bookingId;
+    
         if (longBlob && longBlob.length > 500) {
           console.log('✅ useBooking: recovered LONG SelectData just in time', {
             from: body.selectData.length,
             to: longBlob.length,
+            newBookingId,
           });
           body.selectData = longBlob;
           body.bookingData.selectData = longBlob;
           (item as any).selectData = longBlob;
           (item as any).wakanowSelectData = longBlob;
+    
+          // ✅ Update bookingId too — must be from the same select response
+          if (newBookingId) {
+            body.bookingId = newBookingId;
+            body.pnrNumber = newBookingId;
+            body.bookingData.bookingId = newBookingId;
+            body.bookingData.pnrNumber = newBookingId;
+            body.bookingData.wakanowBookingId = newBookingId;
+            (item as any).bookingId = newBookingId;
+          }
         } else {
           console.error('❌ Still no long blob in select response:', {
             keys: refreshResult?.data ? Object.keys(refreshResult.data) : null,
@@ -1496,7 +1511,8 @@ if (productType === "FLIGHT_INTERNATIONAL" || productType === "FLIGHT_DOMESTIC")
       } catch (e) {
         console.error('❌ Failed to recover long SelectData:', e);
       }
-    }}
+    }
+  }
   else {
     offerId = item.offer_request_id || item.offer_id || item.selectData || item.id;
     offerRequestId = item.offer_request_id || item.offer_id || offerId;
