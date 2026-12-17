@@ -1009,16 +1009,99 @@ export class WakanowService {
         PassportNumber: request.PassengerDetails?.[0]?.PassportNumber ? '***' : '',
       });
 
-      // 2. Clean BookingData (Wakanow wants a single-line base64, no whitespace)
-      if (request.BookingItemModels) {
-        for (const m of request.BookingItemModels) {
-          if (typeof m.BookingData === 'string') {
-            m.BookingData = m.BookingData.replace(/\s+/g, '');
-          }
-        }
-      }
-
-      const response = await this.fetchWithRetry(`${this.serviceUrl}/api/flight/book`, {
+            // 2. Clean BookingData (Wakanow wants a single-line base64, no whitespace)
+            if (request.BookingItemModels) {
+              for (const m of request.BookingItemModels) {
+                if (typeof m.BookingData === 'string') {
+                  m.BookingData = m.BookingData.replace(/\s+/g, '');
+                }
+              }
+            }
+      
+            // ✅ FIX A: Wakanow /book expects ProductType === "Flight" (capital F, rest lowercase).
+            //           Frontend sends "FLIGHT_DOMESTIC" / "FLIGHT_INTERNATIONAL".
+            if (request.BookingItemModels) {
+              for (const m of request.BookingItemModels) {
+                if (
+                  m.ProductType === 'FLIGHT_DOMESTIC' ||
+                  m.ProductType === 'FLIGHT_INTERNATIONAL' ||
+                  m.ProductType === 'FLIGHT' ||
+                  m.ProductType === 'flight'
+                ) {
+                  m.ProductType = 'Flight';
+                }
+              }
+            }
+      
+            // ✅ FIX B: Wakanow /book requires BookingData to be the LONG token (~4000+ chars)
+            //           returned by /select, not the 148-char short token from /search.
+            if (request.BookingItemModels) {
+              for (const m of request.BookingItemModels) {
+                const len = m.BookingData?.length || 0;
+                if (len < 500) {
+                  this.logger.error(
+                    `❌ /book BookingData is SHORT (${len} chars). ` +
+                    `Wakanow expects the long token from /select.`
+                  );
+                  throw new BadRequestException(
+                    'Invalid BookingData. Please select the flight again.'
+                  );
+                }
+              }
+            }
+      
+            // ✅ FIX C: BookingItemModels[i].BookingId must match top-level BookingId.
+            if (request.BookingItemModels && request.BookingId) {
+              for (const m of request.BookingItemModels) {
+                m.BookingId = request.BookingId;
+              }
+            }
+      
+            // ✅ FIX D: Wakanow /book sample requires DateOfBirth / ExpiryDate in MM/DD/YYYY.
+            const toMMDDYYYY = (d: any): string => {
+              if (!d) return '';
+              const s = String(d).trim();
+              if (/^\d{2}\/\d{2}\/\d{4}$/.test(s)) return s; // already MM/DD/YYYY
+              if (/^\d{4}-\d{2}-\d{2}/.test(s)) {
+                const [yyyy, mm, dd] = s.slice(0, 10).split('-');
+                return `${mm}/${dd}/${yyyy}`;
+              }
+              return s;
+            };
+      
+            if (request.PassengerDetails) {
+              for (const p of request.PassengerDetails as any[]) {
+                if (p.DateOfBirth) p.DateOfBirth = toMMDDYYYY(p.DateOfBirth);
+                if (p.ExpiryDate) p.ExpiryDate = toMMDDYYYY(p.ExpiryDate);
+              }
+            }
+      
+            // ✅ FIX E: Final payload log so the next 400 tells us exactly which field is wrong.
+            this.logger.log('📤 /book FINAL PAYLOAD TO WAKANOW:', {
+              BookingId: request.BookingId,
+              passengerCount: request.PassengerDetails?.length || 0,
+              itemModels: (request.BookingItemModels || []).map((m) => ({
+                ProductType: m.ProductType,
+                BookingId: m.BookingId,
+                TargetCurrency: m.TargetCurrency,
+                BookingDataLength: m.BookingData?.length,
+                BookingDataFirst40: m.BookingData?.substring(0, 40),
+              })),
+              passenger0: request.PassengerDetails?.[0]
+                ? {
+                    PassengerType: (request.PassengerDetails[0] as any).PassengerType,
+                    FirstName: (request.PassengerDetails[0] as any).FirstName,
+                    LastName: (request.PassengerDetails[0] as any).LastName,
+                    DateOfBirth: (request.PassengerDetails[0] as any).DateOfBirth,
+                    ExpiryDate: (request.PassengerDetails[0] as any).ExpiryDate,
+                    hasPassport: !!(request.PassengerDetails[0] as any).PassportNumber,
+                    Title: (request.PassengerDetails[0] as any).Title,
+                    Gender: (request.PassengerDetails[0] as any).Gender,
+                  }
+                : null,
+            });
+      
+            const response = await this.fetchWithRetry(`${this.serviceUrl}/api/flight/book`, {
         method: 'POST',
         headers,
         body: JSON.stringify(request),

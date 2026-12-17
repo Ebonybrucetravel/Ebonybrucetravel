@@ -73,7 +73,7 @@ export class BookWakanowFlightUseCase {
     // ✅ Use the SelectData from the DTO directly (frontend already called /select)
     // The frontend has already called selectFlight() and got valid SelectData
     this.logger.log('✅ Using SelectData from DTO (frontend already called selectFlight)');
-    const heldSelectData = selectData; // Use the DTO's selectData directly
+    const heldSelectData = selectData; 
   
     // ✅ Build passenger details
     const initialWakanowPassengers: WakanowPassengerDetail[] = normalizedPassengers.map((p) => ({
@@ -82,10 +82,10 @@ export class BookWakanowFlightUseCase {
       MiddleName: p.middleName || '',
       LastName: p.lastName,
       DateOfBirth: p.dateOfBirth,
-      PhoneNumber: p.phoneNumber,
+      PhoneNumber: this.normalizePhone(p.phoneNumber), 
       Email: p.email,
-      Gender: p.gender,
-      Title: p.title,
+      Gender: this.normalizeGender(p.gender),  
+      Title:  this.normalizeTitle(p.title),    
       PassportNumber: p.PassportNumber || '',
       ExpiryDate: p.ExpiryDate || '',
       PassportIssuingAuthority: p.PassportIssuingAuthority || '',
@@ -98,13 +98,13 @@ export class BookWakanowFlightUseCase {
       IsWakapointRegister: false,
     }));
   
-    // ✅ Use the SelectData from the DTO directly for booking
     const initialRequest: WakanowBookRequest = {
       PassengerDetails: initialWakanowPassengers,
       BookingItemModels: [
         {
-          ProductType: 'FLIGHT',
-          BookingData: heldSelectData, // ← Use the DTO's selectData
+         
+          ProductType: 'Flight',
+          BookingData: heldSelectData,
           BookingId: bookingId,
           TargetCurrency: targetCurrency,
         },
@@ -951,6 +951,34 @@ private calculateIsMultiCityFromCombo(combo: any, dtoIsMultiCity: boolean, dtoSe
     this.logger.warn('Failed to calculate isMultiCity, using DTO value', error);
     return dtoIsMultiCity;
   }
+}
+
+private normalizeGender(g: string | undefined): string {
+  if (!g) return 'Male';
+  const s = g.toLowerCase().trim();
+  if (s === 'm' || s === 'male') return 'Male';
+  if (s === 'f' || s === 'female') return 'Female';
+  return g;
+}
+
+private normalizeTitle(t: string | undefined): string {
+  if (!t) return 'Mr';
+  const s = t.toLowerCase().trim().replace(/\.$/, '');
+  const map: Record<string, string> = {
+    mr: 'Mr', mrs: 'Mrs', miss: 'Miss', ms: 'Ms', dr: 'Dr', prof: 'Prof',
+  };
+  return map[s] || 'Mr';
+}
+
+private normalizePhone(p: string | undefined): string {
+  if (!p) return '+2348000000000';
+  let s = p.replace(/[\s\-()]/g, '');
+  if (!s.startsWith('+')) {
+    if (s.startsWith('0')) s = '+234' + s.slice(1);
+    else if (s.startsWith('234')) s = '+' + s;
+    else s = '+' + s;
+  }
+  return s;
 }
 
 }
