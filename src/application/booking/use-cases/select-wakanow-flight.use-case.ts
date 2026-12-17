@@ -38,6 +38,19 @@ export class SelectWakanowFlightUseCase {
       throw new BadRequestException('Invalid selectData (too short). Please search for flights again.');
     }
 
+    // ✅ A long selectData is always a caller bug — the frontend has fed back
+    //    the token returned by a previous /select. Fail loudly at the boundary.
+    if (selectData.length > 500) {
+      this.logger.error(
+        `❌ Refusing /select with long selectData (${selectData.length} chars). ` +
+        `This is a /select response token, not a search token. ` +
+        `BookingId=${bookingIdFromDto} ProductType=${productTypeFromDto}`,
+      );
+      throw new BadRequestException(
+        'Invalid flight selection token. Please search for flights again.',
+      );
+    }
+
     this.logger.log(`SelectData preview: ${selectData.substring(0, 50)}...`);
 
     const selectDataVariants = this.generateSelectDataVariants(selectData, longTokenFromDto);
@@ -450,32 +463,44 @@ this.logger.log(`Long token length: ${longToken?.length || 0}`);
     ): Array<{ name: string; data: string }> {
       const variants: Array<{ name: string; data: string }> = [];
   
-      variants.push({ name: 'Original', data: originalSelectData });
+      if (originalSelectData && originalSelectData.length <= 500) {
+        variants.push({ name: 'Original', data: originalSelectData });
+      }
   
-      const trimmed = originalSelectData.trim();
-      if (trimmed !== originalSelectData && trimmed.length > 10) {
+      const trimmed = originalSelectData?.trim();
+      if (
+        trimmed &&
+        trimmed !== originalSelectData &&
+        trimmed.length > 10 &&
+        trimmed.length <= 500 &&
+        !variants.some(v => v.data === trimmed)
+      ) {
         variants.push({ name: 'Trimmed', data: trimmed });
       }
   
-      const compressed = originalSelectData.replace(/\s+/g, '');
-      if (compressed !== originalSelectData && compressed.length > 10) {
-        if (!variants.some(v => v.data === compressed)) {
-          variants.push({ name: 'Compressed', data: compressed });
-        }
+      const compressed = originalSelectData?.replace(/\s+/g, '');
+      if (
+        compressed &&
+        compressed !== originalSelectData &&
+        compressed.length > 10 &&
+        compressed.length <= 500 &&
+        !variants.some(v => v.data === compressed)
+      ) {
+        variants.push({ name: 'Compressed', data: compressed });
       }
   
-      // ✅ try the long token if provided and distinct
-      if (longToken && longToken.length > 200 && !variants.some(v => v.data === longToken)) {
-        variants.push({ name: 'LongToken', data: longToken });
+      // ❌ LongToken is a /select RESPONSE token, not valid /select INPUT.
+      //    Never push it as a variant.
+      if (longToken && longToken.length > 200) {
+        this.logger.warn(
+          `Ignoring LongToken (${longToken.length} chars) — not valid /select input`,
+        );
       }
   
       this.logger.log(`Generated ${variants.length} SelectData variants`);
       return variants;
     }
-      /**
-   * Map the frontend `useSearch()` searchParams shape into the shape that
-   * WakanowService.searchFlights() expects.
-   */
+   
   private mapSearchParamsToWakanowRequest(
     sp: any,
     targetCurrency: string,

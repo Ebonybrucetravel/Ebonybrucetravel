@@ -727,10 +727,23 @@ export class WakanowService {
       throw new BadRequestException('Invalid or expired flight selection. Please search again.');
     }
 
+    if (request.SelectData.length > 500) {
+      this.logger.error(
+        `❌ Refusing /select with long SelectData (${request.SelectData.length} chars). ` +
+        `This is a /select response token, not a search token. ` +
+        `BookingId=${request.BookingId} ProductType=${request.ProductType}`,
+      );
+      throw new BadRequestException(
+        'Invalid flight selection token. Please search for flights again.',
+      );
+    }
+
     this.logger.log(`SelectData preview: ${request.SelectData.substring(0, 50)}...`);
 
-    // Generate hash for caching
-    const selectDataHash = request.SelectData.substring(0, 100) + '|' + request.SelectData.length;
+    const selectDataHash = require('crypto')
+    .createHash('sha256')
+    .update(request.SelectData)
+    .digest('hex');
     
     // Check cache
     const cachedResponse = this.getCachedSelect(selectDataHash);
@@ -759,10 +772,13 @@ export class WakanowService {
           TargetCurrency: request.TargetCurrency || 'NGN',
         };
         
-        if (request.BookingId) selectPayload.BookingId = request.BookingId;
-        if (request.FareSourceCode) selectPayload.FareSourceCode = request.FareSourceCode;
-        if (typeof request.IsOneWay === 'boolean') selectPayload.IsOneWay = request.IsOneWay;
-        if (request.ProductType) selectPayload.ProductType = request.ProductType;
+       
+        if (variant.data.length <= 500) {
+          if (request.BookingId) selectPayload.BookingId = request.BookingId;
+          if (request.FareSourceCode) selectPayload.FareSourceCode = request.FareSourceCode;
+          if (typeof request.IsOneWay === 'boolean') selectPayload.IsOneWay = request.IsOneWay;
+          if (request.ProductType) selectPayload.ProductType = request.ProductType;
+        }
         
         this.logger.debug(
           `[select] fields sent: ${Object.keys(selectPayload).join(', ')} | SelectData length: ${variant.data.length}`,
@@ -837,26 +853,20 @@ export class WakanowService {
 
        
           if (response.status >= 500) {
-            const lower = (errorText || '').toLowerCase();
-            const isBadRequestFromWakanow =
-              lower.includes('bad request') || lower.includes('invalid');
-  
-            if (isBadRequestFromWakanow) {
-              this.logger.warn(`Wakanow 500/Bad Request on ${variant.name} — trying next variant`);
-              lastError = new BadRequestException(
-                'Unable to confirm flight pricing. Please try again.',
-              );
-              continue;
-            }
-  
-            this.logger.error(`Server error: ${response.status} - ${errorText}`);
+            this.logger.error(
+              `🚨 /select 5xx | variant=${variant.name} (${variant.data.length} chars) | ` +
+              `status=${response.status} | body=${errorText.substring(0, 300)}`,
+            );
             throw new HttpException(
               'Wakanow flight selection service is temporarily unavailable',
               HttpStatus.SERVICE_UNAVAILABLE,
             );
           }
 
-          this.logger.warn(`${variant.name} failed: ${response.status} - ${errorText.substring(0, 200)}`);
+          this.logger.warn(
+            `🚨 /select failed | variant=${variant.name} (${variant.data.length} chars) | ` +
+            `status=${response.status} | body=${errorText.substring(0, 300)}`,
+          );
           lastError = new BadRequestException('Unable to confirm flight pricing. Please try again.');
           continue;
         }
@@ -886,13 +896,19 @@ export class WakanowService {
         
       } catch (error: any) {
         lastError = error;
-        
-        if (variant.name === 'Original' && 
-            error instanceof BadRequestException && 
+      
+        // Non-BadRequest HttpExceptions (503, 502, etc.) propagate as-is
+        if (error instanceof HttpException && !(error instanceof BadRequestException)) {
+          throw error;
+        }
+      
+        // Expired selection — let the use case auto-refresh handle it
+        if (variant.name === 'Original' &&
+            error instanceof BadRequestException &&
             error.message.includes('expired')) {
           throw error;
         }
-        
+      
         if (i === variants.length - 1) {
           this.logger.error('All SelectData variants failed');
           throw new BadRequestException('Unable to confirm flight pricing. Please search for flights again.');
@@ -900,7 +916,11 @@ export class WakanowService {
       }
     }
 
+    if (lastError instanceof HttpException) {
+      throw lastError;
+    }
     throw new BadRequestException('Unable to confirm flight pricing. Please search for flights again.');
+  
   }
 
   
@@ -909,19 +929,28 @@ export class WakanowService {
     longToken?: string,
   ): Array<{ name: string; data: string }> {
     const variants: Array<{ name: string; data: string }> = [];
-
-    variants.push({ name: 'Original', data: originalSelectData });
-
-    const trimmed = originalSelectData.trim();
-    if (trimmed !== originalSelectData && trimmed.length > 10) {
+  
+    if (originalSelectData && originalSelectData.length <= 500) {
+      variants.push({ name: 'Original', data: originalSelectData });
+    }
+  
+    const trimmed = originalSelectData?.trim();
+    if (
+      trimmed &&
+      trimmed !== originalSelectData &&
+      trimmed.length > 10 &&
+      trimmed.length <= 500
+    ) {
       variants.push({ name: 'Trimmed', data: trimmed });
     }
+  
 
-    // ✅ try the long token if provided
-    if (longToken && longToken.length > 200 && longToken !== originalSelectData) {
-      variants.push({ name: 'LongToken', data: longToken });
+    if (longToken && longToken.length > 200) {
+      this.logger.warn(
+        `Ignoring LongToken (${longToken.length} chars) — not valid /select input`,
+      );
     }
-
+  
     this.logger.log(`Generated ${variants.length} valid SelectData variants`);
     return variants;
   }
@@ -997,7 +1026,7 @@ export class WakanowService {
 
       if (!response.ok) {
         const errorText = await response.text();
-       
+      
         this.logger.error(`🚨 RAW Wakanow /book error (${response.status}): ${errorText}`);
         this.handleApiError(response, errorText, 'Flight booking');
       }

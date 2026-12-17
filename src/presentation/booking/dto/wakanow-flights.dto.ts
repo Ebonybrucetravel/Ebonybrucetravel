@@ -127,11 +127,12 @@ export class SelectWakanowFlightDto {
   @IsString()
   targetCurrency?: string;
 
-  @ApiPropertyOptional({ 
+  @ApiPropertyOptional({
     description: 'Original search parameters for auto-refresh when selectData expires',
-    example: { origin: 'LOS', destination: 'ABV', departureDate: '07/28/2026' }
+    example: { origin: 'LOS', destination: 'ABV', departureDate: '07/28/2026' },
   })
   @IsOptional()
+  @IsObject()
   searchParams?: any;
 
   @ApiPropertyOptional({ 
@@ -142,15 +143,15 @@ export class SelectWakanowFlightDto {
   @IsNumber()
   flightIndex?: number;
 
-    // ✅ Long token (3252 chars) from a previous select response — used as fallback variant
+       
     @ApiPropertyOptional({
-      description: 'Long token from a previous select response (fallback SelectData variant)',
+      description: 'Deprecated — long token from a previous select response (ignored; not valid /select input)',
+      deprecated: true,
     })
     @IsOptional()
     @IsString()
     LongToken?: string;
   
-    // ✅ Companion fields from the search item — required by Wakanow /select for some offers
     @ApiPropertyOptional({ description: 'BookingId from search results' })
     @IsOptional()
     @IsString()
