@@ -501,6 +501,7 @@ console.log('🔍 ReviewTrip - Product type detection:', {
 
   const [isBooking, setIsBooking] = useState(false);
   const [firstName, setFirstName] = useState(defaultFirstName);
+  const [middleName, setMiddleName] = useState('');
   const [lastName, setLastName] = useState(defaultLastName);
   const [email, setEmail] = useState(user?.email || extBooking?.passengerInfo?.email || '');
   const [phone, setPhone] = useState(user?.phone || extBooking?.passengerInfo?.phone || '');
@@ -2201,6 +2202,7 @@ if (!passportPostalCode || !passportPostalCode.trim()) {
 
 passengerInfo = {
   firstName,
+  middleName: middleName || undefined,
   lastName,
   email,
   phone,
@@ -2243,11 +2245,9 @@ passengerInfo = {
           (passengerInfo as any).PassportNumber = passportNumber;
           (passengerInfo as any).ExpiryDate = passportExpiry;
           (passengerInfo as any).PassportIssuingAuthority = passportIssuingAuthority;
-          (passengerInfo as any).PassportIssueCountryCode = passportIssueCountry || 'Nigeria';
           (passengerInfo as any).passportNumber = passportNumber;
           (passengerInfo as any).passportExpiry = passportExpiry;
           (passengerInfo as any).passportIssuingAuthority = passportIssuingAuthority;
-          (passengerInfo as any).passportIssueCountry = passportIssueCountry || 'Nigeria';
         }
       
         
@@ -2255,7 +2255,6 @@ passengerInfo = {
           PassportNumber: (passengerInfo as any).PassportNumber,
           ExpiryDate: (passengerInfo as any).ExpiryDate,
           PassportIssuingAuthority: (passengerInfo as any).PassportIssuingAuthority,
-          PassportIssueCountryCode: (passengerInfo as any).PassportIssueCountryCode,
         });
       }
     }
@@ -2325,6 +2324,7 @@ if (!dateRegex.test(formattedDateOfBirth)) {
     const traveller: any = {
       PassengerType: passengerType,
       FirstName: p.firstName || '',
+      MiddleName: (p as any).middleName || '',
       LastName: p.lastName || '',
       DateOfBirth: formattedDateOfBirth,
       PhoneNumber: p.phone || phone,
@@ -2338,18 +2338,15 @@ if (!dateRegex.test(formattedDateOfBirth)) {
       PostalCode: p.postalCode || passportPostalCode,
     };
     
-    // ✅ Add passport fields for ALL passengers on international flights
     if (needsPassportForTraveller) {
       traveller.PassportNumber = p.passportNumber || '';
       traveller.ExpiryDate = p.passportExpiry || '';
       traveller.PassportIssuingAuthority = p.passportIssuingAuthority || '';
-      traveller.PassportIssueCountryCode = p.passportIssueCountry || 'NG';
       
       // Backup fields
       traveller.passportNumber = p.passportNumber || '';
       traveller.passportExpiry = p.passportExpiry || '';
       traveller.passportIssuingAuthority = p.passportIssuingAuthority || '';
-      traveller.passportIssueCountry = p.passportIssueCountry || 'NG';
       
       console.log(`📄 Added passport for ${passengerType} "${p.firstName}":`, {
         PassportNumber: traveller.PassportNumber,
@@ -2742,6 +2739,19 @@ const tripNights = (() => {
                     required
                   />
                 </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-gray-500 mb-1">
+                    Middle name
+                  </label>
+                  <input 
+                    value={middleName} 
+                    onChange={e => setMiddleName(e.target.value)} 
+                    className={inputCls} 
+                    placeholder="Tolu" 
+                    readOnly={!!extBooking} 
+                  />
+                </div>
   
                 {isFlight && (
                   <div>
@@ -3055,9 +3065,12 @@ const tripNights = (() => {
             setPassportIssuingAuthority(e.target.value);
           }}
           className={inputCls}
-          placeholder="e.g., Nigerian Immigration Service"
+          placeholder="e.g., Lagos"
           required
         />
+        <p className="text-[10px] text-gray-400 mt-1">
+          City or office that issued the passport (e.g., Lagos, Abuja, London)
+        </p>
       </div>
       <div className="md:col-span-2">
         <label className="block text-xs font-medium text-gray-500 mb-1">

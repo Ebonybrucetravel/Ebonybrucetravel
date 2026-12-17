@@ -1637,6 +1637,7 @@ console.log(`📅 Lead passenger DOB formatted: ${formattedDateOfBirth}`);
 
 const basePassengerInfo: PassengerInfo = {
   firstName: passengerInfo.firstName,
+  middleName: (passengerInfo as any).middleName || undefined,
   lastName: passengerInfo.lastName,
   email: passengerInfo.email,
   phone: passengerInfo.phone,

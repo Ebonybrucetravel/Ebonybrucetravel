@@ -450,6 +450,7 @@ export interface Booking {
 
 export interface PassengerInfo {
   firstName: string;
+  middleName?: string;
   lastName: string;
   email: string;
   phone: string;
@@ -473,6 +474,7 @@ export interface PassengerInfo {
     name?: {
       title?: string;
       firstName?: string;
+      middleName?: string;  
       lastName?: string;
     };
     contact?: {
