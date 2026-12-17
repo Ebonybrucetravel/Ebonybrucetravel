@@ -85,12 +85,24 @@ export class BookWakanowFlightUseCase {
         Email: p.email,
         Gender: this.normalizeGender(p.gender),
         Title: this.normalizeTitle(p.title),
-        Address: p.address || '123 Fake Street',
-        Country: p.country || 'Nigeria',
-        CountryCode: (p.countryCode || 'NG').toUpperCase(),
-        City: p.city || 'Lagos',
-        PostalCode: p.postalCode || '100001',
       };
+
+      // ✅ Use the customer's REAL address fields — no fake defaults
+      if (p.address && p.address.trim().length > 0) {
+        detail.Address = p.address.trim();
+      }
+      if (p.city && p.city.trim().length > 0) {
+        detail.City = p.city.trim();
+      }
+      if (p.country && p.country.trim().length > 0) {
+        detail.Country = p.country.trim();
+      }
+      if (p.countryCode && p.countryCode.trim().length > 0) {
+        detail.CountryCode = p.countryCode.trim().toUpperCase();
+      }
+      if (p.postalCode && p.postalCode.trim().length > 0) {
+        detail.PostalCode = p.postalCode.trim();
+      }
 
       // Only include MiddleName when it has a value
       if (p.middleName && p.middleName.trim().length > 0) {
