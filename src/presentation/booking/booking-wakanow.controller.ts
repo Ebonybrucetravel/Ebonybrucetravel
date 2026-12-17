@@ -144,6 +144,10 @@ export class BookingWakanowController {
     this.logger.log(`SelectData length: ${selectDto.selectData?.length || 0}`);
     this.logger.log(`LongToken length: ${(selectDto as any).LongToken?.length || (selectDto as any).longToken?.length || 0}`);
     this.logger.log(`Companion fields: BookingId=${(selectDto as any).BookingId || '(none)'}, FareSourceCode=${(selectDto as any).FareSourceCode || '(none)'}, IsOneWay=${(selectDto as any).IsOneWay}`);
+    this.logger.log(`🔍 searchParams present: ${(selectDto as any).searchParams ? 'YES' : 'NO'}`);
+    if ((selectDto as any).searchParams) {
+      this.logger.log(`🔍 searchParams keys: ${Object.keys((selectDto as any).searchParams).join(',')}`);
+    }
     
     try {
 

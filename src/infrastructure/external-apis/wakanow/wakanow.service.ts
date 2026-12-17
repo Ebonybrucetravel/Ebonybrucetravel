@@ -853,10 +853,29 @@ export class WakanowService {
 
        
           if (response.status >= 500) {
+            const lower = (errorText || '').toLowerCase();
+  
+            // ✅ Wakanow returns HTTP 500 with {"Message":"Bad Request"} when the
+            //    SelectData is stale/expired. Treat that as an expired selection
+            //    so the use case's auto-refresh can fire.
+            const isStaleSelection =
+              lower.includes('bad request') ||
+              lower.includes('expired') ||
+              lower.includes('not selected');
+  
             this.logger.error(
               `🚨 /select 5xx | variant=${variant.name} (${variant.data.length} chars) | ` +
-              `status=${response.status} | body=${errorText.substring(0, 300)}`,
+              `status=${response.status} | stale=${isStaleSelection} | ` +
+              `body=${errorText.substring(0, 300)}`,
             );
+  
+            if (isStaleSelection) {
+              lastError = new BadRequestException(
+                'Your flight selection has expired. Please search for flights again.',
+              );
+              continue; // try next variant (or let use case auto-refresh)
+            }
+  
             throw new HttpException(
               'Wakanow flight selection service is temporarily unavailable',
               HttpStatus.SERVICE_UNAVAILABLE,
