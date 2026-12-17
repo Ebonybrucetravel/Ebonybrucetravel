@@ -878,6 +878,12 @@ const ensureTermsExist = async (
         isShort: originalShortToken?.length < 200,
       });
       
+      console.log('🛫 ensureTermsExist - sending to /select:', {
+        selectDataLength: item.selectData?.length,
+        hasSearchParams: !!searchParams,
+        searchParamsKeys: searchParams ? Object.keys(searchParams) : null,
+      });
+      
       const { selectWakanowFlight } = await import('@/lib/wakanow-api');
       const selectResult = await selectWakanowFlight(
         item.selectData,
@@ -1224,9 +1230,14 @@ return normalizeDuffelTermsForReview(processed);
   useEffect(() => {
     const loadTerms = async () => {
       if (!selectedItem || hasFetchedTermsRef.current) return;
-  
+
+      if ((selectedItem as ExtendedSearchResult).isWakanow && !searchParams) {
+        console.log('⏳ loadTerms waiting for searchParams before calling /select');
+        return;
+      }
+
       const item = selectedItem as ExtendedSearchResult;
-  
+
       if (item.isWakanow) {
         const { expired, timeRemaining } = checkWakanowSelection();
         if (expired) {
