@@ -2178,26 +2178,28 @@ const formatDateForWakanow = (dateStr: string): string => {
   return dateStr;
 };
 
-// ✅ Address validation — customer must provide their real address
-if (!passportAddress || !passportAddress.trim()) {
-  alert('Address is required for booking. Please enter your address.');
-  setIsBooking(false);
-  return;
-}
-if (!passportCity || !passportCity.trim()) {
-  alert('City is required for booking. Please enter your city.');
-  setIsBooking(false);
-  return;
-}
-if (!passportCountry || !passportCountry.trim()) {
-  alert('Country is required for booking. Please enter your country.');
-  setIsBooking(false);
-  return;
-}
-if (!passportPostalCode || !passportPostalCode.trim()) {
-  alert('Postal code is required for booking. Please enter your postal code.');
-  setIsBooking(false);
-  return;
+// ✅ Address validation — ONLY for Wakanow (Duffel doesn't require an address)
+if (isWakanow) {
+  if (!passportAddress || !passportAddress.trim()) {
+    alert('Address is required for booking. Please enter your address.');
+    setIsBooking(false);
+    return;
+  }
+  if (!passportCity || !passportCity.trim()) {
+    alert('City is required for booking. Please enter your city.');
+    setIsBooking(false);
+    return;
+  }
+  if (!passportCountry || !passportCountry.trim()) {
+    alert('Country is required for booking. Please enter your country.');
+    setIsBooking(false);
+    return;
+  }
+  if (!passportPostalCode || !passportPostalCode.trim()) {
+    alert('Postal code is required for booking. Please enter your postal code.');
+    setIsBooking(false);
+    return;
+  }
 }
 
 passengerInfo = {
