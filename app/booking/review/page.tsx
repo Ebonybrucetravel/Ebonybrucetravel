@@ -883,7 +883,7 @@ const ensureTermsExist = async (
         hasSearchParams: !!searchParams,
         searchParamsKeys: searchParams ? Object.keys(searchParams) : null,
       });
-      
+
       const { selectWakanowFlight } = await import('@/lib/wakanow-api');
       const selectResult = await selectWakanowFlight(
         item.selectData,
@@ -1630,19 +1630,23 @@ const formatDateToYYYYMMDD = (dateStr: string | undefined): string => {
   return dateStr;
 };
 
-// ✅ FORMAT THE DATE BEFORE BUILDING THE TRAVELLER
+
 const formattedDateOfBirth = formatDateToYYYYMMDD(passengerInfo.dateOfBirth);
 console.log(`📅 Lead passenger DOB formatted: ${formattedDateOfBirth}`);
   
-    // ✅ Build base passenger info
-    const basePassengerInfo: PassengerInfo = {
-      firstName: passengerInfo.firstName,
-      lastName: passengerInfo.lastName,
-      email: passengerInfo.email,
-      phone: passengerInfo.phone,
-    };
+
+const basePassengerInfo: PassengerInfo = {
+  firstName: passengerInfo.firstName,
+  lastName: passengerInfo.lastName,
+  email: passengerInfo.email,
+  phone: passengerInfo.phone,
+  ...((passengerInfo as any).address && { address: (passengerInfo as any).address }),
+  ...((passengerInfo as any).city && { city: (passengerInfo as any).city }),
+  ...((passengerInfo as any).country && { country: (passengerInfo as any).country }),
+  ...((passengerInfo as any).countryCode && { countryCode: (passengerInfo as any).countryCode }),
+  ...((passengerInfo as any).postalCode && { postalCode: (passengerInfo as any).postalCode }),
+};
   
-    // ✅ Add flight-specific fields if it's a flight
     if (isFlight) {
       (basePassengerInfo as any).title = passengerInfo.title;
       (basePassengerInfo as any).gender = passengerInfo.gender;
@@ -1688,11 +1692,11 @@ console.log(`📅 Lead passenger DOB formatted: ${formattedDateOfBirth}`);
           ExpiryDate: (passengerInfo as any).ExpiryDate || (passengerInfo as any).expiryDate || '',
           PassportIssuingAuthority: (passengerInfo as any).PassportIssuingAuthority || (passengerInfo as any).passportIssuingAuthority || '',
           PassportIssueCountryCode: (passengerInfo as any).PassportIssueCountryCode || (passengerInfo as any).passportIssueCountry || '',
-          Address: (passengerInfo as any).address || (passengerInfo as any).Address || '221B Baker Street',
-          Country: (passengerInfo as any).country || (passengerInfo as any).Country || 'Nigeria',
-          CountryCode: (passengerInfo as any).countryCode || (passengerInfo as any).CountryCode || 'NG',
-          City: (passengerInfo as any).city || (passengerInfo as any).City || 'Lagos',
-          PostalCode: (passengerInfo as any).postalCode || (passengerInfo as any).PostalCode || '100001',
+          Address: (passengerInfo as any).address || (passengerInfo as any).Address || '',
+          Country: (passengerInfo as any).country || (passengerInfo as any).Country || '',
+          CountryCode: (passengerInfo as any).countryCode || (passengerInfo as any).CountryCode || '',
+          City: (passengerInfo as any).city || (passengerInfo as any).City || '',
+          PostalCode: (passengerInfo as any).postalCode || (passengerInfo as any).PostalCode || '',
         };
       
         // ✅ Get additional travellers from passengerInfo

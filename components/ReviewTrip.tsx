@@ -2177,6 +2177,28 @@ const formatDateForWakanow = (dateStr: string): string => {
   return dateStr;
 };
 
+// ✅ Address validation — customer must provide their real address
+if (!passportAddress || !passportAddress.trim()) {
+  alert('Address is required for booking. Please enter your address.');
+  setIsBooking(false);
+  return;
+}
+if (!passportCity || !passportCity.trim()) {
+  alert('City is required for booking. Please enter your city.');
+  setIsBooking(false);
+  return;
+}
+if (!passportCountry || !passportCountry.trim()) {
+  alert('Country is required for booking. Please enter your country.');
+  setIsBooking(false);
+  return;
+}
+if (!passportPostalCode || !passportPostalCode.trim()) {
+  alert('Postal code is required for booking. Please enter your postal code.');
+  setIsBooking(false);
+  return;
+}
+
 passengerInfo = {
   firstName,
   lastName,
@@ -2186,13 +2208,12 @@ passengerInfo = {
   title: title as 'mr' | 'ms' | 'mrs' | 'miss' | 'dr',
   gender: gender as 'm' | 'f',
   dateOfBirth: formatDateForWakanow(dateOfBirth),
-  address: passportAddress || "221B Baker Street",
-  city: passportCity || "London",
-  country: passportCountry || "United Kingdom", 
-  countryCode: passportCountryCode || "GB",
-  postalCode: passportPostalCode || "NW1 6XE",
-};
-      
+  address: passportAddress,
+  city: passportCity,
+  country: passportCountry,
+  countryCode: passportCountryCode,
+  postalCode: passportPostalCode,
+};      
       const isWakanowFlight = (actualItem as any)?.provider?.toUpperCase() === 'WAKANOW' ||
                               (actualItem as any)?.type?.toLowerCase().includes('wakanow');
       
@@ -2310,11 +2331,11 @@ if (!dateRegex.test(formattedDateOfBirth)) {
       Email: p.email || email,
       Gender: p.gender === 'f' ? 'Female' : 'Male',
       Title: p.title || 'Mr',
-      Address: p.address || passportAddress || '123 Fake Street',
-      Country: p.country || passportCountry || 'Nigeria',
-      CountryCode: p.countryCode || passportCountryCode || 'NG',
-      City: p.city || passportCity || 'Lagos',
-      PostalCode: p.postalCode || passportPostalCode || '100001',
+      Address: p.address || passportAddress,
+      Country: p.country || passportCountry,
+      CountryCode: p.countryCode || passportCountryCode,
+      City: p.city || passportCity,
+      PostalCode: p.postalCode || passportPostalCode,
     };
     
     // ✅ Add passport fields for ALL passengers on international flights
@@ -2819,6 +2840,89 @@ const tripNights = (() => {
                   />
                 </div>
               </div>
+
+              {/* ✅ ADDRESS FIELDS — required for booking */}
+              {isFlight && isWakanow && !extBooking && (
+                <div className="mt-4 pt-4 border-t border-gray-100">
+                  <h3 className="text-md font-semibold text-gray-900 mb-3">
+                    Your Address <span className="text-red-500">*</span>
+                  </h3>
+                  <p className="text-sm text-gray-500 mb-4">
+                    Please provide your residential address. This is required for the airline booking.
+                  </p>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="md:col-span-2">
+                      <label className="block text-xs font-medium text-gray-500 mb-1">
+                        Street Address <span className="text-red-500">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        value={passportAddress}
+                        onChange={(e) => setPassportAddress(e.target.value)}
+                        className={inputCls}
+                        placeholder="12 Adeola Odeku Street"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-gray-500 mb-1">
+                        City <span className="text-red-500">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        value={passportCity}
+                        onChange={(e) => setPassportCity(e.target.value)}
+                        className={inputCls}
+                        placeholder="Lagos"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-gray-500 mb-1">
+                        Postal Code <span className="text-red-500">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        value={passportPostalCode}
+                        onChange={(e) => setPassportPostalCode(e.target.value)}
+                        className={inputCls}
+                        placeholder="100001"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-gray-500 mb-1">
+                        Country <span className="text-red-500">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        value={passportCountry}
+                        onChange={(e) => setPassportCountry(e.target.value)}
+                        className={inputCls}
+                        placeholder="Nigeria"
+                        required
+                      />
+                    </div>
+                    <div>
+                    <label className="block text-xs font-medium text-gray-500 mb-1">
+                        Country Code (ISO 2-letter) <span className="text-red-500">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        value={passportCountryCode}
+                        onChange={(e) => setPassportCountryCode(e.target.value.toUpperCase().slice(0, 2))}
+                        className={inputCls}
+                        placeholder="NG"
+                        maxLength={2}
+                        required
+                      />
+                      <p className="text-[10px] text-gray-400 mt-1">
+                        e.g., NG for Nigeria, GB for UK, US for USA
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              )}
                     {/* ✅ CAR RENTAL FLIGHT DETAILS - REQUIRED FOR AMADEUS */}
 {isCar && !extBooking && (
   <div className="mt-4 pt-4 border-t border-gray-100">
