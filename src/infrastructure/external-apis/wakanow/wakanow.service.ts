@@ -1092,6 +1092,9 @@ export class WakanowService {
               for (const p of request.PassengerDetails as any[]) {
                 if (p.DateOfBirth) p.DateOfBirth = toMMDDYYYY(p.DateOfBirth);
                 if (p.ExpiryDate) p.ExpiryDate = toMMDDYYYY(p.ExpiryDate);
+                if (!p.MiddleName && (p.middleName || p.middle_name)) {
+                  p.MiddleName = p.middleName || p.middle_name;
+                }
               }
             }
       
@@ -1107,17 +1110,20 @@ export class WakanowService {
                 BookingDataFirst40: m.BookingData?.substring(0, 40),
               })),
               passenger0: request.PassengerDetails?.[0]
-                ? {
-                    PassengerType: (request.PassengerDetails[0] as any).PassengerType,
-                    FirstName: (request.PassengerDetails[0] as any).FirstName,
-                    LastName: (request.PassengerDetails[0] as any).LastName,
-                    DateOfBirth: (request.PassengerDetails[0] as any).DateOfBirth,
-                    ExpiryDate: (request.PassengerDetails[0] as any).ExpiryDate,
-                    hasPassport: !!(request.PassengerDetails[0] as any).PassportNumber,
-                    Title: (request.PassengerDetails[0] as any).Title,
-                    Gender: (request.PassengerDetails[0] as any).Gender,
-                  }
-                : null,
+              ? {
+                  PassengerType: (request.PassengerDetails[0] as any).PassengerType,
+                  FirstName: (request.PassengerDetails[0] as any).FirstName,
+                  MiddleName: (request.PassengerDetails[0] as any).MiddleName,
+                  LastName: (request.PassengerDetails[0] as any).LastName,
+                  DateOfBirth: (request.PassengerDetails[0] as any).DateOfBirth,
+                  ExpiryDate: (request.PassengerDetails[0] as any).ExpiryDate,
+                  hasPassport: !!(request.PassengerDetails[0] as any).PassportNumber,
+                  PassportIssuingAuthority: (request.PassengerDetails[0] as any).PassportIssuingAuthority,
+                  PassportIssueCountryCode: (request.PassengerDetails[0] as any).PassportIssueCountryCode,
+                  Title: (request.PassengerDetails[0] as any).Title,
+                  Gender: (request.PassengerDetails[0] as any).Gender,
+                }
+              : null,
             });
       
             const response = await this.fetchWithRetry(`${this.serviceUrl}/api/flight/book`, {
