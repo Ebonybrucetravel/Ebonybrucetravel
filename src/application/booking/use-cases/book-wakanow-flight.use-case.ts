@@ -75,28 +75,45 @@ export class BookWakanowFlightUseCase {
     this.logger.log('✅ Using SelectData from DTO (frontend already called selectFlight)');
     const heldSelectData = selectData; 
   
-    // ✅ Build passenger details
-    const initialWakanowPassengers: WakanowPassengerDetail[] = normalizedPassengers.map((p) => ({
-      PassengerType: p.passengerType || 'Adult',
-      FirstName: p.firstName,
-      MiddleName: p.middleName || '',
-      LastName: p.lastName,
-      DateOfBirth: p.dateOfBirth,
-      PhoneNumber: this.normalizePhone(p.phoneNumber), 
-      Email: p.email,
-      Gender: this.normalizeGender(p.gender),  
-      Title:  this.normalizeTitle(p.title),    
-      PassportNumber: p.PassportNumber || '',
-      ExpiryDate: p.ExpiryDate || '',
-      PassportIssuingAuthority: p.PassportIssuingAuthority || '',
-      PassportIssueCountryCode: p.PassportIssueCountryCode || '',
-      Address: p.address || '123 Fake Street',
-      Country: p.country || 'Nigeria',
-      CountryCode: p.countryCode || 'NG',
-      City: p.city || 'Lagos',
-      PostalCode: p.postalCode || '100001',
-      IsWakapointRegister: false,
-    }));
+    const initialWakanowPassengers: WakanowPassengerDetail[] = normalizedPassengers.map((p) => {
+      const detail: any = {
+        PassengerType: p.passengerType || 'Adult',
+        FirstName: p.firstName,
+        LastName: p.lastName,
+        DateOfBirth: p.dateOfBirth,
+        PhoneNumber: this.normalizePhone(p.phoneNumber),
+        Email: p.email,
+        Gender: this.normalizeGender(p.gender),
+        Title: this.normalizeTitle(p.title),
+        Address: p.address || '123 Fake Street',
+        Country: p.country || 'Nigeria',
+        CountryCode: (p.countryCode || 'NG').toUpperCase(),
+        City: p.city || 'Lagos',
+        PostalCode: p.postalCode || '100001',
+      };
+
+      // Only include MiddleName when it has a value
+      if (p.middleName && p.middleName.trim().length > 0) {
+        detail.MiddleName = p.middleName;
+      }
+
+      // Only include passport fields when present — Wakanow rejects empty strings
+      if (p.PassportNumber && p.PassportNumber.trim().length > 0) {
+        detail.PassportNumber = p.PassportNumber;
+      }
+      if (p.ExpiryDate && p.ExpiryDate.trim().length > 0) {
+        detail.ExpiryDate = p.ExpiryDate;
+      }
+      if (p.PassportIssuingAuthority && p.PassportIssuingAuthority.trim().length > 0) {
+        detail.PassportIssuingAuthority = p.PassportIssuingAuthority;
+      }
+      if (p.PassportIssueCountryCode && p.PassportIssueCountryCode.trim().length > 0) {
+        detail.PassportIssueCountryCode = p.PassportIssueCountryCode.trim().toUpperCase();
+      }
+
+      // IsWakapointRegister is not in Wakanow's /book sample — don't send it
+      return detail;
+    });
   
     const initialRequest: WakanowBookRequest = {
       PassengerDetails: initialWakanowPassengers,
