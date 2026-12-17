@@ -838,12 +838,39 @@ const ensureTermsExist = async (
   if (!item.isWakanow || !item.selectData) {
     return item;
   }
-  
-  // ✅ Only Wakanow
+
+  // ✅ FIX 1: If selectData is long, try to recover the short token
+  if (item.selectData.length > 500) {
+    const wd = (item as any)._wakanowData;
+    const recovered =
+      (wd?.select_data && wd.select_data.length <= 500 ? wd.select_data : undefined) ||
+      (wd?.selectData && wd.selectData.length <= 500 ? wd.selectData : undefined) ||
+      (item.wakanowSelectData && item.wakanowSelectData.length <= 500
+        ? item.wakanowSelectData
+        : undefined) ||
+      (typeof window !== 'undefined'
+        ? sessionStorage.getItem('wakanow_original_select_data') || undefined
+        : undefined);
+
+    if (recovered && recovered.length <= 500) {
+      console.warn('🔧 ensureTermsExist: recovered short token from long selectData', {
+        was: item.selectData.length,
+        now: recovered.length,
+      });
+      item.selectData = recovered;
+    } else {
+      console.error(
+        '❌ ensureTermsExist: selectData is long and no short token could be recovered',
+        { length: item.selectData.length },
+      );
+    }
+  }
+
+
   if (item.isWakanow && item.selectData) {
     try {
-      // ✅ 1. SAVE THE ORIGINAL SHORT TOKEN BEFORE THE API CALL
-      const originalShortToken = item.selectData; // ← This is 148 chars!
+      
+      const originalShortToken = item.selectData;
       
       console.log('🔑 ORIGINAL SHORT TOKEN (before API call):', {
         length: originalShortToken?.length,
@@ -870,10 +897,15 @@ const ensureTermsExist = async (
       const responseData = selectResult?.data;
 
       if (responseData) {
-        // ✅ 2. GET THE LONG TOKEN FROM THE RESPONSE
-        const longToken = responseData.select_data || item.selectData; // ← This is 3252 chars!
+        const longToken =
+          responseData.longToken ||
+          responseData.wakanowSelectData ||
+          responseData.bookingData ||
+          (responseData.select_data && responseData.select_data.length > 500
+            ? responseData.select_data
+            : undefined) ||
+          (item as any)._wakanowData?.longToken;
         
-        // ✅ 3. GET booking_id
         const bookingId = responseData.booking_id || undefined;
         
         console.log('🔑 TOKEN COMPARISON:', {
@@ -883,29 +915,32 @@ const ensureTermsExist = async (
           isLongToken: longToken?.length > 500,
         });
         
-        // ✅ 4. STORE BOTH TOKENS IN _wakanowData
-        item._wakanowData = {
-          booking_id: bookingId || undefined,
-          bookingId: bookingId || undefined,
-          select_data: originalShortToken,  // ← SHORT TOKEN (148 chars) ✅
-          selectData: originalShortToken,   // ← SHORT TOKEN (148 chars) ✅
-          longToken: longToken,             // ← LONG TOKEN (3252 chars)
-          wakanowSelectData: originalShortToken,
-        };
-        
-        // ✅ 5. ALSO STORE THE SHORT TOKEN IN THE ITEM
-        item.selectData = originalShortToken;
-        item.wakanowSelectData = originalShortToken;
-        item.wakanowLongToken = longToken;
+                // ✅ 4. STORE BOTH TOKENS IN _wakanowData
+                const validLongToken =
+                longToken && longToken.length > 500 ? longToken : undefined;
+      
+              item._wakanowData = {
+                booking_id: bookingId || undefined,
+                bookingId: bookingId || undefined,
+                select_data: originalShortToken,
+                selectData: originalShortToken,
+                longToken: validLongToken,
+                wakanowSelectData: originalShortToken,
+              };
+      
+              item.selectData = originalShortToken;
+              item.wakanowSelectData = originalShortToken;
+              item.wakanowLongToken = validLongToken;
         item.bookingId = bookingId;
         item.booking_id = bookingId;
         item.wakanowBookingId = bookingId;
         
-        // ✅ 6. Store in sessionStorage as backup
         if (typeof window !== 'undefined') {
           sessionStorage.setItem('wakanow_original_select_data', originalShortToken);
           sessionStorage.setItem('wakanow_short_token', originalShortToken);
-          sessionStorage.setItem('wakanow_long_token', longToken);
+          if (validLongToken) {
+            sessionStorage.setItem('wakanow_long_token', validLongToken);
+          }
           if (bookingId) {
             sessionStorage.setItem('wakanow_held_booking_id', bookingId);
           }
@@ -1267,17 +1302,20 @@ return normalizeDuffelTermsForReview(processed);
   useLayoutEffect(() => {
     const item = effectiveSelectedItem as ExtendedSearchResult;
     if (!item) return;
-  
-   
+
     if (item.isWakanow && (item as any)._wakanowData?.booking_id && enhancedItem) {
       return;
     }
-  
+
     if (enhancedItem && enhancedItem.currency === currency.code && enhancedItem.totalAmount === item.totalAmount) {
       return;
     }
-  
+
     const processed = processItemPrices(item, currency.code);
+    // ✅ FIX 5: preserve _wakanowData across the clone
+    if ((item as any)._wakanowData) {
+      (processed as any)._wakanowData = (item as any)._wakanowData;
+    }
     setEnhancedItem(normalizeDuffelTermsForReview(processed));
   }, [effectiveSelectedItem, currency.code]);
 
@@ -2381,9 +2419,10 @@ if (isCar) {
           const ageMin = selectionTime
             ? (Date.now() - selectionTime) / 1000 / 60
             : 999;
-          const hasTokens =
+            const hasTokens =
             (extendedItem as any)._wakanowData?.booking_id &&
-            (extendedItem as any)._wakanowData?.longToken;
+            (extendedItem as any)._wakanowData?.longToken &&
+            (extendedItem as any)._wakanowData.longToken.length > 500;
 
           if (!hasTokens || ageMin > 50) {
             bookingItem = await ensureTermsExist(extendedItem, searchParams);
@@ -2425,42 +2464,51 @@ if (isCar) {
       }
       
      // ✅ Wakanow specific
-if (finalProvider === 'WAKANOW') {
-  const wakanowData = bookingItem._wakanowData || (bookingItem as any)._wakanowData;
-  
-  // ✅ Get SHORT token from _wakanowData (148 chars)
-  const shortToken = wakanowData?.select_data || 
-                     wakanowData?.selectData || 
-                     bookingItem.wakanowSelectData ||
-                     bookingItem.selectData;
-  
-  // ✅ Get LONG token from _wakanowData (3252 chars)
-  const longToken = wakanowData?.longToken || 
-                    bookingItem.wakanowLongToken;
-  
-  // ✅ Get booking ID
-  const bookingId = wakanowData?.booking_id || 
-                    wakanowData?.bookingId || 
-                    bookingItem.bookingId || 
-                    bookingItem.booking_id;
-  
-  console.log('🔑 Wakanow token debug:', {
-    shortTokenLength: shortToken?.length || 0,
-    longTokenLength: longToken?.length || 0,
-    isShort: shortToken?.length < 200,
-    bookingId: bookingId,
-  });
-  
-  if (!shortToken) {
-    throw new Error('Missing booking token for this flight. Please go back and select the flight again.');
-  }
-  
+     if (finalProvider === 'WAKANOW') {
+      const wakanowData = bookingItem._wakanowData || (bookingItem as any)._wakanowData;
+    
+      // ✅ FIX 6b: length-guard each fallback so a long token can never be picked
+      const isShort = (t: any): t is string =>
+        typeof t === 'string' && t.length > 0 && t.length <= 500;
+    
+      const shortToken =
+        (isShort(wakanowData?.select_data) ? wakanowData.select_data : undefined) ||
+        (isShort(wakanowData?.selectData) ? wakanowData.selectData : undefined) ||
+        (isShort(bookingItem.wakanowSelectData) ? bookingItem.wakanowSelectData : undefined) ||
+        (isShort(bookingItem.selectData) ? bookingItem.selectData : undefined) ||
+        (typeof window !== 'undefined' && isShort(sessionStorage.getItem('wakanow_original_select_data'))
+          ? sessionStorage.getItem('wakanow_original_select_data')!
+          : undefined);
+    
 
-  bookingItem.selectData = shortToken;
+      const longToken = wakanowData?.longToken ||
+                        bookingItem.wakanowLongToken;
+    
   
+      const bookingId = wakanowData?.booking_id ||
+                        wakanowData?.bookingId ||
+                        bookingItem.bookingId ||
+                        bookingItem.booking_id;
+    
+      console.log('🔑 Wakanow token debug:', {
+        shortTokenLength: shortToken?.length || 0,
+        longTokenLength: longToken?.length || 0,
+        isShort: !!shortToken && shortToken.length <= 500,
+        bookingId: bookingId,
+      });
+    
+      if (!shortToken) {
+        throw new Error('Missing short select token for this flight. Please go back and select the flight again.');
+      }
+    
+      if (shortToken.length > 500) {
+        throw new Error('Refusing to set long select token on booking item. Please search again.');
+      }
+    
+      bookingItem.selectData = shortToken;
+      bookingItem.wakanowSelectData = shortToken;
+      bookingItem.wakanowLongToken = longToken;
 
-  bookingItem.wakanowSelectData = shortToken;
-  bookingItem.wakanowLongToken = longToken;
   
   if (bookingId) {
     bookingItem.bookingId = bookingId;

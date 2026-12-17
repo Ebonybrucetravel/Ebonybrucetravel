@@ -2327,7 +2327,6 @@ const hotelFilterOptions = useMemo(() => {
             }
           }
           
-       
           const finalTechnicalStops = allTechnicalStops;
           const finalHasTechnicalStops = hasTechnicalStops || allTechnicalStops.length > 0;
           const finalTotalTechnicalStops = totalTechnicalStops || allTechnicalStops.length;
@@ -2358,53 +2357,38 @@ const hotelFilterOptions = useMemo(() => {
             }
           }
           
-          const enrichedFlight: ExtendedSearchResult = {
-            ...flight,
-            bookingId: responseData.booking_id || flight.id,
-            BookingId: responseData.booking_id || flight.id,
-            
-            // ✅ CRITICAL: selectData = LONG (3824) token from response
-            selectData:
-              (responseData as any).wakanowSelectData ||
-              (responseData as any).bookingData ||
-              (responseData as any).selectData ||
-              flight.selectData,
-            
-            // ✅ originalSelectData = SHORT (148) token
-            originalSelectData:
-              (flight as any).originalSelectData ||
-              (flight as any).originalShortToken ||
-              responseData.select_data,
-            
-
-            originalShortToken:
-              (flight as any).originalShortToken ||
-              (flight as any).originalSelectData ||
-              responseData.select_data,
-            
-          
-            bookingData: {
-              selectData:
-                (responseData as any).wakanowSelectData ||
-                (responseData as any).bookingData ||
-                (responseData as any).selectData ||
-                flight.selectData,
-              bookingData:
-                (responseData as any).wakanowSelectData ||
-                (responseData as any).bookingData ||
-                (responseData as any).selectData ||
-                flight.selectData,
-              wakanowSelectData:
-                (responseData as any).wakanowSelectData ||
-                (responseData as any).bookingData ||
-                (responseData as any).selectData ||
-                flight.selectData,
-              bookingId: responseData.booking_id || flight.id,
-              originalShortToken:
-                (flight as any).originalShortToken ||
-                (flight as any).originalSelectData ||
-                responseData.select_data,
-            },
+                    // ✅ Keep the invariant: selectData = SHORT, long token lives on its own fields.
+                    const shortToken =
+                    (flight as any).originalShortToken ||
+                    (flight as any).originalSelectData ||
+                    responseData.select_data ||
+                    flight.selectData;
+        
+                  const longToken =
+                    (responseData as any).wakanowSelectData ||
+                    (responseData as any).bookingData ||
+                    (responseData as any).selectData ||
+                    (flight as any).wakanowLongToken ||
+                    (flight as any)._wakanowData?.longToken;
+        
+                  const enrichedFlight: ExtendedSearchResult = {
+                    ...flight,
+                    bookingId: responseData.booking_id || flight.id,
+                    BookingId: responseData.booking_id || flight.id,
+                    selectData: shortToken,
+                    originalSelectData: shortToken,
+                    originalShortToken: shortToken,
+                    wakanowLongToken: longToken,
+                    wakanowSelectData: shortToken,
+        
+                    bookingData: {
+                      selectData: shortToken,           
+                      originalShortToken: shortToken,   
+                      longToken: longToken,            
+                      bookingData: longToken,           
+                      wakanowSelectData: longToken,     
+                      bookingId: responseData.booking_id || flight.id,
+                    },
             
             slices: slices,
 

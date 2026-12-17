@@ -299,6 +299,19 @@ const getSelectData = (item: ExtendedSearchResult): string => {
     });
     return bookingData.bookingData;
   }
+  // ✅ NEW: check wakanowLongToken — this is where handleProceedToPayment puts the long token
+  if ((item as any).wakanowLongToken?.length > 500) {
+    console.log('✅ getSelectData: using wakanowLongToken (long)', {
+      length: (item as any).wakanowLongToken.length,
+    });
+    return (item as any).wakanowLongToken;
+  }
+  if ((item as any)._wakanowData?.longToken?.length > 500) {
+    console.log('✅ getSelectData: using _wakanowData.longToken (long)', {
+      length: (item as any)._wakanowData.longToken.length,
+    });
+    return (item as any)._wakanowData.longToken;
+  }
   if ((item as any)._wakanowData?.select_data?.length > 500) {
     console.log('✅ getSelectData: using _wakanowData.select_data (long)');
     return (item as any)._wakanowData.select_data;
@@ -1468,7 +1481,16 @@ if (productType === "FLIGHT_INTERNATIONAL" || productType === "FLIGHT_DOMESTIC")
     });
   
     if (body.selectData && body.selectData.length < 500) {
-      console.warn('⚠️ useBooking: SelectData is short before sending. Fetching long blob...');
+      console.error(
+        '❌ useBooking: SelectData is SHORT before /book. This should not happen after the frontend fix. ' +
+        'Calling /select a second time to recover the long blob... ' +
+        'If you see this log, the item reached useBooking without _wakanowData.longToken set.',
+        {
+          shortLength: body.selectData.length,
+          itemHasWakanowData: !!(item as any)._wakanowData,
+          itemLongTokenLength: (item as any)._wakanowData?.longToken?.length,
+        },
+      );
       try {
         const { selectWakanowFlight } = await import('@/lib/wakanow-api');
         const refreshResult = await selectWakanowFlight(body.selectData, 'NGN');

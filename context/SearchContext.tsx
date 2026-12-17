@@ -2368,22 +2368,36 @@ if (isWakanowItem) {
             booking_id: bookingId,
             bookingId: bookingId,
           };
-       // ✅ 4. CRITICAL: put the LONG value on item.selectData AND build bookingData as an OBJECT
+ // ✅ 4. KEEP item.selectData = SHORT token; store LONG token separately.
+//    The invariant: item.selectData is always the ~148-char search token.
+//    The long token lives on wakanowLongToken / _wakanowData.longToken / bookingData.selectData.
 if (longSelectData && longSelectData.length > 500) {
-  (itemWithMessages as any).selectData = longSelectData;
-  (itemWithMessages as any).heldSelectData = longSelectData;
-  (itemWithMessages as any).wakanowSelectData = longSelectData;
-  (itemWithMessages as any).bookingData = {
-    // ✅ OBJECT — matches what useBooking expects
-    selectData: longSelectData,
+  // ✅ item.selectData stays SHORT
+  (itemWithMessages as any).selectData = shortSelectData;
+  (itemWithMessages as any).heldSelectData = shortSelectData;
+  (itemWithMessages as any).wakanowSelectData = shortSelectData;
+
+  // ✅ The long token goes into dedicated fields only
+  (itemWithMessages as any).wakanowLongToken = longSelectData;
+  (itemWithMessages as any)._wakanowData = {
+    ...(itemWithMessages as any)._wakanowData,
+    longToken: longSelectData,
     bookingData: longSelectData,
-    wakanowSelectData: longSelectData,
-    bookingId: bookingId,
-    // Keep the short token accessible too
-    originalShortToken: shortSelectData,
   };
-  console.log('✅ Stored LONG selectData on item + bookingData object:', {
-    length: longSelectData.length,
+
+  // ✅ bookingData object: short on .selectData, long on .longToken
+  (itemWithMessages as any).bookingData = {
+    selectData: shortSelectData,            // SHORT
+    originalShortToken: shortSelectData,    // SHORT
+    longToken: longSelectData,              // LONG
+    bookingData: longSelectData,            // LONG
+    wakanowSelectData: longSelectData,      // LONG
+    bookingId: bookingId,
+  };
+
+  console.log('✅ Stored SHORT on selectData, LONG on wakanowLongToken/_wakanowData.longToken/bookingData.longToken:', {
+    shortLen: shortSelectData.length,
+    longLen: longSelectData.length,
     bookingDataKeys: Object.keys((itemWithMessages as any).bookingData),
   });
 } else {
@@ -2392,10 +2406,10 @@ if (longSelectData && longSelectData.length > 500) {
     shortLen: shortSelectData?.length,
     resultKeys: Object.keys(result.data),
   });
-  // Fall back to short so refresh flow still works
   if (shortSelectData) {
     (itemWithMessages as any).selectData = shortSelectData;
     (itemWithMessages as any).heldSelectData = shortSelectData;
+    (itemWithMessages as any).wakanowSelectData = shortSelectData;
     (itemWithMessages as any).bookingData = {
       selectData: shortSelectData,
       originalShortToken: shortSelectData,
