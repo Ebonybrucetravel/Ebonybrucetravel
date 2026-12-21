@@ -2911,7 +2911,7 @@ const tripNights = (() => {
                         value={passportCountry}
                         onChange={(e) => setPassportCountry(e.target.value)}
                         className={inputCls}
-                        placeholder="Nigeria"
+                        placeholder="NG"
                         required
                       />
                     </div>
@@ -3083,7 +3083,7 @@ const tripNights = (() => {
           value={passportIssueCountry}
           onChange={(e) => setPassportIssueCountry(e.target.value)}
           className={inputCls}
-          placeholder="Nigeria"
+          placeholder="NG"
         />
       </div>
     </div>
