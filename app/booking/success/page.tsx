@@ -32,33 +32,38 @@ const getAirportName = (code: string): string => {
   return airports[code] || code;
 };
 
-// Helper function to format date
 const formatDate = (dateString: string | undefined): string => {
   if (!dateString) return 'N/A';
-  try {
-    return new Date(dateString).toLocaleDateString('en-GB', {
-      weekday: 'short',
-      day: 'numeric',
-      month: 'short',
-      year: 'numeric'
-    });
-  } catch {
-    return dateString;
-  }
+  const d = new Date(dateString);
+  if (isNaN(d.getTime())) return dateString;
+  return d.toLocaleDateString('en-GB', {
+    weekday: 'short', day: 'numeric', month: 'short', year: 'numeric'
+  });
 };
 
-// Helper function to format time
 const formatTime = (dateString: string | undefined): string => {
   if (!dateString) return 'N/A';
-  try {
-    return new Date(dateString).toLocaleTimeString('en-GB', {
-      hour: '2-digit',
-      minute: '2-digit'
-    });
-  } catch {
-    return '';
-  }
+  const d = new Date(dateString);
+  if (isNaN(d.getTime())) return dateString;
+  return d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 };
+
+const formatDurationDisplay = (duration?: string): string => {
+  if (!duration) return '';
+  const raw = String(duration).trim();
+  if (/^P/i.test(raw)) {
+    const m = raw.match(/^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/i);
+    if (m) {
+      const parts: string[] = [];
+      if (+m[1]) parts.push(`${+m[1]}d`);
+      if (+m[2]) parts.push(`${+m[2]}h`);
+      if (+m[3]) parts.push(`${+m[3]}m`);
+      return parts.join(' ') || '';
+    }
+  }
+  return raw;
+};
+
 
 // Helper function to calculate nights
 const calculateNights = (checkIn: string, checkOut: string): number => {
@@ -351,105 +356,151 @@ const handleIssueWakanowTicket = async () => {
 // ==================== RENDER DUFFEL FLIGHT DETAILS ====================
 const renderDuffelDetails = () => {
   if (!booking) return null;
-  
+
   const isDuffel = booking?.provider === 'DUFFEL';
   if (!isDuffel) return null;
-  
+
   const bookingData = booking.bookingData as any;
   const providerData = booking.providerData as any;
-  
-  // Extract Duffel order data
-  const duffelOrder = bookingData?.duffelOrder || providerData || {};
-  
-  // Get slices from the order
+
+  // ✅ Unwrap Duffel order from every known shape
+  let duffelOrder: any =
+    bookingData?.order ||
+    bookingData?.duffelOrder ||
+    bookingData?.realData ||
+    bookingData?._duffelData ||
+    bookingData?.duffelData ||
+    providerData?.order ||
+    providerData?.duffelOrder ||
+    providerData?.realData ||
+    providerData?._duffelData ||
+    providerData?.duffelData ||
+    providerData ||
+    bookingData ||
+    {};
+
+  // ✅ Unwrap `data: [order]` arrays (Duffel API envelope)
+  if (duffelOrder?.data && Array.isArray(duffelOrder.data) && duffelOrder.data.length > 0) {
+    duffelOrder = duffelOrder.data[0];
+  }
+  if (bookingData?.data && Array.isArray(bookingData.data) && bookingData.data.length > 0) {
+    duffelOrder = bookingData.data[0];
+  }
+
+
   const slices = duffelOrder.slices || bookingData?.slices || [];
   const outboundSlice = slices[0] || {};
   const returnSlice = slices[1] || null;
-  
-  // Get passengers
+
   const passengers = duffelOrder.passengers || bookingData?.passengers || [];
-  
-  // Extract outbound segments
+
   const outboundSegments = outboundSlice.segments || [];
   const firstOutboundSegment = outboundSegments[0] || {};
   const lastOutboundSegment = outboundSegments[outboundSegments.length - 1] || firstOutboundSegment;
-  
-  // Extract return segments if exists
+
   const returnSegments = returnSlice?.segments || [];
   const firstReturnSegment = returnSegments[0] || {};
   const lastReturnSegment = returnSegments[returnSegments.length - 1] || firstReturnSegment;
-  
-  // Outbound flight details
-  const outboundDepartureAirport = firstOutboundSegment.origin?.iata_code || firstOutboundSegment.origin?.iataCode || 'N/A';
-  const outboundDepartureCity = firstOutboundSegment.origin?.city_name || firstOutboundSegment.origin?.city || '';
-  const outboundDepartureTime = firstOutboundSegment.departing_at || firstOutboundSegment.departure?.at || '';
-  
-  const outboundArrivalAirport = lastOutboundSegment.destination?.iata_code || lastOutboundSegment.destination?.iataCode || 'N/A';
-  const outboundArrivalCity = lastOutboundSegment.destination?.city_name || lastOutboundSegment.destination?.city || '';
-  const outboundArrivalTime = lastOutboundSegment.arriving_at || lastOutboundSegment.arrival?.at || '';
-  
-  // Operating carrier
-  const operatingCarrier = firstOutboundSegment.operating_carrier || firstOutboundSegment.marketing_carrier || {};
+
+  // ✅ Tolerant airport extraction (iata_code | iataCode | iata)
+  const pickIata = (obj: any) =>
+    obj?.iata_code || obj?.iataCode || obj?.iata || 'N/A';
+  const pickCity = (obj: any) =>
+    obj?.city_name || obj?.cityName || obj?.city || '';
+  const pickTime = (seg: any, key: 'departing' | 'arriving') =>
+    seg?.[`${key}_at`] || seg?.[key]?.at || seg?.[key === 'departing' ? 'departureTime' : 'arrivalTime'] || '';
+
+  const outboundDepartureAirport = pickIata(firstOutboundSegment.origin);
+  const outboundDepartureCity = pickCity(firstOutboundSegment.origin);
+  const outboundDepartureTime = pickTime(firstOutboundSegment, 'departing');
+
+  const outboundArrivalAirport = pickIata(lastOutboundSegment.destination);
+  const outboundArrivalCity = pickCity(lastOutboundSegment.destination);
+  const outboundArrivalTime = pickTime(lastOutboundSegment, 'arriving');
+
+  // ✅ Carrier: operating → marketing → slice owner → order owner
+  const operatingCarrier =
+    firstOutboundSegment.operating_carrier ||
+    firstOutboundSegment.marketing_carrier ||
+    outboundSlice.owner ||
+    duffelOrder.owner ||
+    {};
   const airlineName = operatingCarrier.name || 'Airline';
-  const airlineCode = operatingCarrier.iata_code || '';
-  const airlineLogo = operatingCarrier.logo_symbol_url || '';
-  
-  // Flight number
-  const flightNumber = firstOutboundSegment.marketing_carrier_flight_number || 
-                      firstOutboundSegment.flight_number || 
-                      firstOutboundSegment.number || 
-                      'N/A';
-  
-  // Duration
+  const airlineCode = operatingCarrier.iata_code || operatingCarrier.iataCode || '';
+  const airlineLogo = operatingCarrier.logo_symbol_url || operatingCarrier.logo || '';
+
+  const flightNumber =
+    firstOutboundSegment.marketing_carrier_flight_number ||
+    firstOutboundSegment.flight_number ||
+    firstOutboundSegment.number ||
+    'N/A';
+
   const outboundDuration = outboundSlice.duration || '';
   const returnDuration = returnSlice?.duration || '';
-  
-  // Stops
+
   const outboundStops = Math.max(0, outboundSegments.length - 1);
   const returnStops = returnSegments.length > 0 ? Math.max(0, returnSegments.length - 1) : 0;
-  
   const outboundStopText = outboundStops === 0 ? 'Direct' : outboundStops === 1 ? '1 stop' : `${outboundStops} stops`;
   const returnStopText = returnStops === 0 ? 'Direct' : returnStops === 1 ? '1 stop' : `${returnStops} stops`;
-  
-  // Check if this is a round trip
+
   const isRoundTrip = slices.length > 1;
-  
-  // Get order ID
-  const orderId = duffelOrder.id || booking.providerBookingId || 'N/A';
-  
-  // Get booking reference from Duffel
-  const duffelBookingRef = duffelOrder.booking_reference || duffelOrder.reference || 'N/A';
-  
-  // Get cabin class
-  let cabinClass = 'Economy';
-  if (firstOutboundSegment.passengers?.length > 0) {
-    cabinClass = firstOutboundSegment.passengers[0].cabin_class_marketing_name || 
-                 firstOutboundSegment.passengers[0].cabin_class || 
-                 'Economy';
-  }
-  
-  // ✅ FIX: Add type annotations to the filter and reduce callbacks
+
+  // ✅ Order ID + booking reference with fallbacks
+  const orderId =
+    duffelOrder.id ||
+    duffelOrder.order_id ||
+    bookingData?.orderId ||
+    booking.providerBookingId ||
+    'N/A';
+
+  const duffelBookingRef =
+    duffelOrder.booking_reference ||
+    duffelOrder.bookingReference ||
+    duffelOrder.reference ||
+    'N/A';
+
+  // ✅ Cabin class from passenger → slice → order
+  const cabinClass =
+    firstOutboundSegment.passengers?.[0]?.cabin_class_marketing_name ||
+    firstOutboundSegment.passengers?.[0]?.cabin_class ||
+    outboundSlice.fare_brand_name ||
+    duffelOrder.cabin_class ||
+    'Economy';
+
+  // ✅ Tolerant baggage extraction
   let baggageInfo = '';
-  if (firstOutboundSegment.passengers?.length > 0) {
-    const baggages = firstOutboundSegment.passengers[0].baggages || [];
-    if (baggages.length > 0) {
-      const checkedBags = baggages.filter((b: any) => b.type === 'checked');
-if (checkedBags.length > 0) {
-  baggageInfo = `${checkedBags.reduce((sum: number, b: any) => sum + (b.quantity || 0), 0)} checked bag${checkedBags.length > 1 ? 's' : ''}`;
-}
+  const firstSegPassenger = firstOutboundSegment.passengers?.[0];
+  if (firstSegPassenger?.baggages?.length) {
+    const checkedBags = firstSegPassenger.baggages.filter((b: any) => {
+      const t = String(b?.type || '').toLowerCase();
+      return t.includes('checked') || t.includes('hold');
+    });
+    if (checkedBags.length > 0) {
+      const totalQty = checkedBags.reduce((sum: number, b: any) => sum + (b.quantity || 0), 0);
+      baggageInfo = `${totalQty} checked bag${totalQty > 1 ? 's' : ''}`;
     }
   }
-  
-  // Get passenger count
+
   const passengerCount = passengers.length || 1;
-  
-  // Get total amount
+
   const totalAmount = duffelOrder.total_amount || booking.totalAmount || 0;
   const currency = duffelOrder.total_currency || booking.currency || 'GBP';
-  
-  // Get conditions
-  const isRefundable = duffelOrder.conditions?.refund_before_departure?.allowed || false;
-  
+
+  // ✅ Refundable: order-level or slice-level
+  const isRefundable =
+    duffelOrder?.conditions?.refund_before_departure?.allowed ||
+    outboundSlice?.conditions?.refund_before_departure?.allowed ||
+    false;
+
+  const refundPenalty =
+    duffelOrder?.conditions?.refund_before_departure?.penalty_amount ||
+    outboundSlice?.conditions?.refund_before_departure?.penalty_amount ||
+    null;
+  const refundPenaltyCurrency =
+    duffelOrder?.conditions?.refund_before_departure?.penalty_currency ||
+    outboundSlice?.conditions?.refund_before_departure?.penalty_currency ||
+    '';
+
   return (
     <div className="space-y-6">
       {/* Provider Badge */}
@@ -462,7 +513,7 @@ if (checkedBags.length > 0) {
           <i className="fa-solid fa-plane text-3xl" aria-hidden />
         </div>
       </div>
-      
+
       {/* Order ID and Reference */}
       <div className="bg-gray-50 p-4 rounded-lg">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -486,14 +537,14 @@ if (checkedBags.length > 0) {
           </div>
         </div>
       </div>
-      
+
       {/* Outbound Flight */}
       <div className="border-b border-gray-200 pb-4">
         <div className="flex items-center justify-between mb-4">
           <h4 className="font-semibold text-gray-900">Outbound Flight</h4>
-          <span className="text-sm text-gray-500">{outboundDuration}</span>
+          <span className="text-sm text-gray-500">{formatDurationDisplay(outboundDuration)}</span>
         </div>
-        
+
         <div className="flex items-center gap-4 mb-4">
           {airlineLogo ? (
             <img src={airlineLogo} alt={airlineName} className="w-12 h-12 object-contain" />
@@ -507,13 +558,15 @@ if (checkedBags.length > 0) {
             <p className="text-sm text-gray-500">Flight {flightNumber}</p>
           </div>
         </div>
-        
+
         <div className="flex items-center justify-between">
           {/* Departure */}
           <div className="text-center flex-1">
             <p className="text-2xl font-bold text-gray-900">{formatTime(outboundDepartureTime)}</p>
             <p className="font-bold text-lg">{outboundDepartureAirport}</p>
-            <p className="text-sm text-gray-500 truncate max-w-[120px] mx-auto">{outboundDepartureCity || getAirportName(outboundDepartureAirport)}</p>
+            <p className="text-sm text-gray-500 truncate max-w-[120px] mx-auto">
+              {outboundDepartureCity || getAirportName(outboundDepartureAirport)}
+            </p>
             <p className="text-xs text-gray-400 mt-1">{formatDate(outboundDepartureTime)}</p>
           </div>
 
@@ -528,13 +581,13 @@ if (checkedBags.length > 0) {
               </div>
             </div>
             <p className="text-center text-sm text-gray-500 mt-2">
-              {outboundDuration} • {outboundStopText}
-            </p>
+  {formatDurationDisplay(outboundDuration)} • {outboundStopText}
+</p>
             {outboundStops > 0 && outboundSegments.length > 1 && (
               <p className="text-center text-xs text-gray-400 mt-1">
                 {outboundSegments.map((seg: any, i: number) => (
                   <span key={i}>
-                    {seg.origin?.iata_code || seg.origin?.iataCode || '??'}
+                    {pickIata(seg.origin)}
                     {i < outboundSegments.length - 1 && ' → '}
                   </span>
                 ))}
@@ -546,11 +599,13 @@ if (checkedBags.length > 0) {
           <div className="text-center flex-1">
             <p className="text-2xl font-bold text-gray-900">{formatTime(outboundArrivalTime)}</p>
             <p className="font-bold text-lg">{outboundArrivalAirport}</p>
-            <p className="text-sm text-gray-500 truncate max-w-[120px] mx-auto">{outboundArrivalCity || getAirportName(outboundArrivalAirport)}</p>
+            <p className="text-sm text-gray-500 truncate max-w-[120px] mx-auto">
+              {outboundArrivalCity || getAirportName(outboundArrivalAirport)}
+            </p>
             <p className="text-xs text-gray-400 mt-1">{formatDate(outboundArrivalTime)}</p>
           </div>
         </div>
-        
+
         {/* Baggage info */}
         {baggageInfo && (
           <div className="mt-4 flex items-center gap-2 text-sm text-gray-600 border-t border-gray-100 pt-3">
@@ -565,9 +620,9 @@ if (checkedBags.length > 0) {
         <div className="border-b border-gray-200 pb-4">
           <div className="flex items-center justify-between mb-4">
             <h4 className="font-semibold text-gray-900">Return Flight</h4>
-            <span className="text-sm text-gray-500">{returnDuration}</span>
+            <span className="text-sm text-gray-500">{formatDurationDisplay(returnDuration)}</span>
           </div>
-          
+
           <div className="flex items-center gap-4 mb-4">
             {airlineLogo ? (
               <img src={airlineLogo} alt={airlineName} className="w-12 h-12 object-contain" />
@@ -578,16 +633,18 @@ if (checkedBags.length > 0) {
             )}
             <div>
               <p className="font-semibold">{airlineName}</p>
-              <p className="text-sm text-gray-500">Flight {firstReturnSegment.marketing_carrier_flight_number || firstReturnSegment.flight_number || 'N/A'}</p>
+              <p className="text-sm text-gray-500">
+                Flight {firstReturnSegment.marketing_carrier_flight_number || firstReturnSegment.flight_number || 'N/A'}
+              </p>
             </div>
           </div>
-          
+
           <div className="flex items-center justify-between">
             <div className="text-center flex-1">
-              <p className="text-2xl font-bold text-gray-900">{formatTime(firstReturnSegment.departing_at || firstReturnSegment.departure?.at)}</p>
-              <p className="font-bold text-lg">{firstReturnSegment.origin?.iata_code || firstReturnSegment.origin?.iataCode || 'N/A'}</p>
-              <p className="text-sm text-gray-500 truncate max-w-[120px] mx-auto">{firstReturnSegment.origin?.city_name || firstReturnSegment.origin?.city || ''}</p>
-              <p className="text-xs text-gray-400 mt-1">{formatDate(firstReturnSegment.departing_at || firstReturnSegment.departure?.at)}</p>
+              <p className="text-2xl font-bold text-gray-900">{formatTime(pickTime(firstReturnSegment, 'departing'))}</p>
+              <p className="font-bold text-lg">{pickIata(firstReturnSegment.origin)}</p>
+              <p className="text-sm text-gray-500 truncate max-w-[120px] mx-auto">{pickCity(firstReturnSegment.origin)}</p>
+              <p className="text-xs text-gray-400 mt-1">{formatDate(pickTime(firstReturnSegment, 'departing'))}</p>
             </div>
 
             <div className="flex-1 px-4">
@@ -600,13 +657,13 @@ if (checkedBags.length > 0) {
                 </div>
               </div>
               <p className="text-center text-sm text-gray-500 mt-2">
-                {returnDuration} • {returnStopText}
-              </p>
+  {formatDurationDisplay(returnDuration)} • {returnStopText}
+</p>
               {returnStops > 0 && returnSegments.length > 1 && (
                 <p className="text-center text-xs text-gray-400 mt-1">
                   {returnSegments.map((seg: any, i: number) => (
                     <span key={i}>
-                      {seg.origin?.iata_code || seg.origin?.iataCode || '??'}
+                      {pickIata(seg.origin)}
                       {i < returnSegments.length - 1 && ' → '}
                     </span>
                   ))}
@@ -615,40 +672,38 @@ if (checkedBags.length > 0) {
             </div>
 
             <div className="text-center flex-1">
-              <p className="text-2xl font-bold text-gray-900">{formatTime(lastReturnSegment.arriving_at || lastReturnSegment.arrival?.at)}</p>
-              <p className="font-bold text-lg">{lastReturnSegment.destination?.iata_code || lastReturnSegment.destination?.iataCode || 'N/A'}</p>
-              <p className="text-sm text-gray-500 truncate max-w-[120px] mx-auto">{lastReturnSegment.destination?.city_name || lastReturnSegment.destination?.city || ''}</p>
-              <p className="text-xs text-gray-400 mt-1">{formatDate(lastReturnSegment.arriving_at || lastReturnSegment.arrival?.at)}</p>
+              <p className="text-2xl font-bold text-gray-900">{formatTime(pickTime(lastReturnSegment, 'arriving'))}</p>
+              <p className="font-bold text-lg">{pickIata(lastReturnSegment.destination)}</p>
+              <p className="text-sm text-gray-500 truncate max-w-[120px] mx-auto">{pickCity(lastReturnSegment.destination)}</p>
+              <p className="text-xs text-gray-400 mt-1">{formatDate(pickTime(lastReturnSegment, 'arriving'))}</p>
             </div>
           </div>
         </div>
       )}
 
       {/* Refundable status */}
-      {/* Refundable status */}
-<div className={`p-4 rounded-lg ${isRefundable ? 'bg-green-50 border border-green-200' : 'bg-gray-50 border border-gray-200'}`}>
-  <div className="flex items-start gap-2">
-    {isRefundable ? (
-      <i className="fa-solid fa-circle-check text-green-600 text-lg mt-0.5 flex-shrink-0" aria-hidden />
-    ) : (
-      <i className="fa-solid fa-circle-xmark text-gray-500 text-lg mt-0.5 flex-shrink-0" aria-hidden />
-    )}
-    <div>
-      <p className={`font-medium ${isRefundable ? 'text-green-800' : 'text-gray-700'}`}>
-        {isRefundable ? 'Refundable' : 'Non-Refundable'}
-      </p>
-      {isRefundable && duffelOrder.conditions?.refund_before_departure?.penalty_amount && (
-        <p className="text-sm text-green-700 mt-1">
-          Penalty: {duffelOrder.conditions.refund_before_departure.penalty_amount} {duffelOrder.conditions.refund_before_departure.penalty_currency}
-        </p>
-      )}
-    </div>
-  </div>
-</div>
+      <div className={`p-4 rounded-lg ${isRefundable ? 'bg-green-50 border border-green-200' : 'bg-gray-50 border border-gray-200'}`}>
+        <div className="flex items-start gap-2">
+          {isRefundable ? (
+            <i className="fa-solid fa-circle-check text-green-600 text-lg mt-0.5 flex-shrink-0" aria-hidden />
+          ) : (
+            <i className="fa-solid fa-circle-xmark text-gray-500 text-lg mt-0.5 flex-shrink-0" aria-hidden />
+          )}
+          <div>
+            <p className={`font-medium ${isRefundable ? 'text-green-800' : 'text-gray-700'}`}>
+              {isRefundable ? 'Refundable' : 'Non-Refundable'}
+            </p>
+            {isRefundable && refundPenalty && (
+              <p className="text-sm text-green-700 mt-1">
+                Penalty: {refundPenalty} {refundPenaltyCurrency}
+              </p>
+            )}
+          </div>
+        </div>
+      </div>
     </div>
   );
 };
-
 
 
   // ==================== RENDER HOTEL DETAILS (UNCHANGED - AMADEUS) ====================
