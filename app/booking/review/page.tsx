@@ -1585,10 +1585,14 @@ provider: baseItem.provider || 'Premium Hotels',
     });
     
     const isGuest = !isLoggedIn;
-  
 
-
-
+   
+    const emailTrimmed = passengerInfo.email?.trim();
+    if (!emailTrimmed || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailTrimmed)) {
+      toast.error("Please enter a valid email address");
+      setIsProcessingPayment(false);
+      return;
+    }
 
 if (isFlight) {
 
@@ -1636,11 +1640,11 @@ console.log(`📅 Lead passenger DOB formatted: ${formattedDateOfBirth}`);
   
 
 const basePassengerInfo: PassengerInfo = {
-  firstName: passengerInfo.firstName,
+  firstName: passengerInfo.firstName?.trim(),
   middleName: (passengerInfo as any).middleName || undefined,
-  lastName: passengerInfo.lastName,
-  email: passengerInfo.email,
-  phone: passengerInfo.phone,
+  lastName: passengerInfo.lastName?.trim(),
+  email: passengerInfo.email?.trim(),   
+  phone: passengerInfo.phone?.trim(),   
   ...((passengerInfo as any).address && { address: (passengerInfo as any).address }),
   ...((passengerInfo as any).city && { city: (passengerInfo as any).city }),
   ...((passengerInfo as any).country && { country: (passengerInfo as any).country }),
@@ -1667,15 +1671,34 @@ const basePassengerInfo: PassengerInfo = {
   
     if (isFlight) {
       if (provider === 'DUFFEL') {
-        // ✅ DUFFEL: Only these fields (NEW - ONLY DUFFEL CHANGE)
+        // ✅ DUFFEL: include passport fields for international flights
+        const duffelPassportNumber =
+          (passengerInfo as any).PassportNumber ||
+          (passengerInfo as any).passportNumber || '';
+
+        const duffelPassportIssuingCountry =
+          (passengerInfo as any).PassportIssueCountryCode ||
+          (passengerInfo as any).passportIssueCountryCode ||
+          (passengerInfo as any).passportIssueCountry || '';
+
+        const duffelPassportExpiry =
+          (passengerInfo as any).ExpiryDate ||
+          (passengerInfo as any).expiryDate || '';
+
         cleanedPassengerInfo = {
           ...basePassengerInfo,
           title: passengerInfo.title,
           gender: passengerInfo.gender,
-          dateOfBirth: passengerInfo.dateOfBirth,
+          dateOfBirth: formattedDateOfBirth,  
+          passportNumber: duffelPassportNumber,
+          passportIssuingCountry: duffelPassportIssuingCountry,
+          passportExpiry: duffelPassportExpiry,
         } as any;
         
-        console.log('🧹 Cleaned passenger info for Duffel:', cleanedPassengerInfo);
+        console.log('🧹 Cleaned passenger info for Duffel:', {
+          ...cleanedPassengerInfo,
+          hasPassport: !!duffelPassportNumber,
+        });
       } else if (provider === 'WAKANOW') {
         // ✅ Build the lead passenger as a traveller
         const leadTraveller: any = {

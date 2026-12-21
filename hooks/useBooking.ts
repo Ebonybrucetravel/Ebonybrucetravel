@@ -329,8 +329,7 @@ const getSelectData = (item: ExtendedSearchResult): string => {
     return item.selectData;
   }
 
-  // ❌ 2. Last-resort fallback — these are SHORT tokens.
-  //    If we hit this path, bookFlight will almost certainly 503.
+  
   const short =
     bookingData?.originalShortToken ||
     item.selectData ||
@@ -1149,7 +1148,6 @@ console.log('👤 Travellers after population:', {
 });
 
 
-// ✅ Build passengerInfo based on flight type (NO passport fields here!)
 let passengerInfo: any = {
   firstName: passenger.firstName || '',
   lastName: passenger.lastName || '',
@@ -1160,6 +1158,10 @@ let passengerInfo: any = {
   dateOfBirth: passenger.dateOfBirth || '',  
 };
 
+if (!passengerInfo.email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(passengerInfo.email)) {
+  throw new Error("A valid email address is required to create this booking.");
+}
+
 // Add address fields
 if (passenger.address) passengerInfo.address = passenger.address;
 if (passenger.country) passengerInfo.country = passenger.country;
@@ -1168,30 +1170,22 @@ if (passenger.city) passengerInfo.city = passenger.city;
 if (passenger.postalCode) passengerInfo.postalCode = passenger.postalCode;
 
 if (provider === 'DUFFEL') {
-  passengerInfo.passportNumber = 
-    (passenger as any).passportNumber || 
-    (passenger as any).PassportNumber || 
-    '';
-  passengerInfo.passportIssuingCountry = 
-    (passenger as any).passportIssuingCountry || 
+  // ✅ Duffel: only send identity_documents (backend rejects flat passport fields)
+  const ppNum =
+    (passenger as any).passportNumber ||
+    (passenger as any).PassportNumber || '';
+  const ppCountry =
+    (passenger as any).passportIssuingCountry ||
     (passenger as any).passportIssueCountry ||
-    (passenger as any).PassportIssueCountryCode || 
-    '';
-  passengerInfo.passportExpiry = 
-    (passenger as any).passportExpiry || 
-    (passenger as any).expiryDate || 
-    (passenger as any).ExpiryDate || 
-    '';
-  passengerInfo.identity_documents = 
-    (passenger as any).identity_documents || 
-    (passenger as any).identityDocuments || 
-    undefined;
-  
-  console.log('🛂 Duffel passport fields added to passengerInfo:', {
-    hasPassportNumber: !!passengerInfo.passportNumber,
-    hasPassportIssuingCountry: !!passengerInfo.passportIssuingCountry,
-    hasPassportExpiry: !!passengerInfo.passportExpiry,
-  });
+    (passenger as any).PassportIssueCountryCode || '';
+  const ppExpiry =
+    (passenger as any).passportExpiry ||
+    (passenger as any).expiryDate ||
+    (passenger as any).ExpiryDate || '';
+
+
+
+  console.log('🛂 Duffel identity_documents built:', passengerInfo.identity_documents);
 }
 
 body.passengerInfo = passengerInfo;
@@ -1559,6 +1553,17 @@ if (productType === "FLIGHT_INTERNATIONAL" || productType === "FLIGHT_DOMESTIC")
 
             const duffelPassengers = travellers.map((t: any, index: number) => {
               const isLead = index === 0;
+            
+              const ppNum =
+                t.PassportNumber || t.passportNumber ||
+                (isLead ? (passenger as any).passportNumber || (passenger as any).PassportNumber : '') || '';
+              const ppCountry =
+                t.PassportIssueCountryCode || t.passportIssuingCountry ||
+                (isLead ? (passenger as any).passportIssuingCountry || (passenger as any).passportIssueCountry : '') || '';
+              const ppExpiry =
+                t.ExpiryDate || t.passportExpiry ||
+                (isLead ? (passenger as any).passportExpiry || (passenger as any).expiryDate : '') || '';
+            
               return {
                 given_name: t.FirstName || t.firstName || (isLead ? passenger.firstName : ''),
                 family_name: t.LastName || t.lastName || (isLead ? passenger.lastName : ''),
@@ -1567,12 +1572,17 @@ if (productType === "FLIGHT_INTERNATIONAL" || productType === "FLIGHT_DOMESTIC")
                 email: t.Email || t.email || (isLead ? passenger.email : ''),
                 phone_number: t.PhoneNumber || t.phone || (isLead ? passenger.phone : ''),
                 title: (t.Title || t.title || 'mr').toLowerCase(),
-                passportNumber: t.PassportNumber || t.passportNumber || (isLead ? (passenger as any).passportNumber : ''),
-                passportIssuingCountry: t.PassportIssueCountryCode || t.passportIssuingCountry || (isLead ? (passenger as any).passportIssuingCountry : ''),
-                passportExpiry: t.ExpiryDate || t.passportExpiry || (isLead ? (passenger as any).passportExpiry : ''),
+             
+                ...(ppNum && ppCountry && ppExpiry && {
+                  identity_documents: [{
+                    type: 'passport',
+                    unique_identifier: ppNum,
+                    issuing_country_code: ppCountry.toUpperCase(),
+                    expires_on: ppExpiry,
+                  }],
+                }),
               };
             });
-
           
             const offerData = {
               id: offerId,
@@ -1816,12 +1826,11 @@ if (productType === "FLIGHT_INTERNATIONAL" || productType === "FLIGHT_DOMESTIC")
         }
         
         let cleanedPassengerInfo = body.passengerInfo;
-        
         if (provider === 'DUFFEL') {
-          const duffelAllowedFields = ['firstName', 'lastName', 'email', 'phone', 'title', 'gender', 'dateOfBirth', 'passportNumber',
-          'passportIssuingCountry',
-          'passportExpiry',
-          'identity_documents',];
+          const duffelAllowedFields = [
+            'firstName', 'lastName', 'email', 'phone', 'title', 'gender',
+            'dateOfBirth', 'identity_documents',
+          ];
           const cleaned: any = {};
           for (const field of duffelAllowedFields) {
             if (body.passengerInfo[field] !== undefined && body.passengerInfo[field] !== null && body.passengerInfo[field] !== '') {
