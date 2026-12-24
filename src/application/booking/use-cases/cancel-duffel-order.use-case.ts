@@ -45,11 +45,14 @@ export class CancelDuffelOrderUseCase {
         'Booking does not have a Duffel order. Cannot cancel an order that does not exist.',
       );
     }
-
-    // Only allow cancellation if booking is confirmed
-    if (booking.status !== BookingStatus.CONFIRMED) {
+    const cancellableStatuses: BookingStatus[] = [
+      BookingStatus.CONFIRMED,
+      BookingStatus.PENDING,
+      BookingStatus.PAYMENT_PENDING,
+    ];
+    if (!cancellableStatuses.includes(booking.status)) {
       throw new BadRequestException(
-        `Cannot cancel booking with status ${booking.status}. Only confirmed bookings can be cancelled.`,
+        `Cannot cancel booking with status ${booking.status}.`,
       );
     }
 
@@ -57,47 +60,31 @@ export class CancelDuffelOrderUseCase {
     // CANCELLATION RESTRICTIONS (Admin Override)
     // ============================================
 
-    // 1. Time-Based Restriction: No cancellations within 24 hours of departure
-    const departureDate = this.extractDepartureDate(booking);
-    if (departureDate) {
-      const hoursUntilDeparture = (departureDate.getTime() - new Date().getTime()) / (1000 * 60 * 60);
-      const MIN_HOURS_BEFORE_DEPARTURE = 24; // 24 hours restriction
-
-      if (hoursUntilDeparture < MIN_HOURS_BEFORE_DEPARTURE && hoursUntilDeparture > 0) {
-        throw new BadRequestException(
-          `Cancellations are not allowed within ${MIN_HOURS_BEFORE_DEPARTURE} hours of departure. ` +
-          `Departure is in ${Math.round(hoursUntilDeparture)} hours. ` +
-          `Please contact support for emergency cancellations.`,
-        );
-      }
+      // 1. Time-Based Restriction: only for CONFIRMED bookings, and admins can override
+const departureDate = this.extractDepartureDate(booking);
+    if (
+      !isAdmin &&
+      booking.status === BookingStatus.CONFIRMED &&
+      departureDate
+    ) {
+      const hoursUntilDeparture =
+        (departureDate.getTime() - new Date().getTime()) / (1000 * 60 * 60);
+      const MIN_HOURS_BEFORE_DEPARTURE = 24;
 
       if (hoursUntilDeparture <= 0) {
         throw new BadRequestException(
           'Cannot cancel a booking after the departure time has passed.',
         );
       }
+      if (hoursUntilDeparture < MIN_HOURS_BEFORE_DEPARTURE) {
+        throw new BadRequestException(
+          `Cancellations are not allowed within ${MIN_HOURS_BEFORE_DEPARTURE} hours of departure. ` +
+          `Departure is in ${Math.round(hoursUntilDeparture)} hours. ` +
+          `Please contact support for emergency cancellations.`,
+        );
+      }
     }
-
-    // 2. Non-Refundable Fare Check: Block cancellations for non-refundable fares
-    const offerConditions = (booking.providerData as any)?.offerConditions || 
-                           (booking.bookingData as any)?.conditions;
-    
-    if (offerConditions?.refund_before_departure?.allowed === false) {
-      throw new BadRequestException(
-        'This booking uses a non-refundable fare. Cancellations are not allowed. ' +
-        'The airline does not permit refunds for this fare type.',
-      );
-    }
-
-    // 3. Check if cancellation is allowed by airline (from offer conditions)
-    if (offerConditions?.refund_before_departure === null || 
-        offerConditions?.refund_before_departure === undefined) {
-      // If conditions are not available, log warning but allow (admin can override)
-      this.logger.warn(
-        `Cancellation conditions not available for booking ${bookingId}. Proceeding with admin override.`,
-      );
-    }
-
+   
     try {
       // Create pending cancellation with retry logic
       this.logger.log(`Creating pending cancellation for Duffel order ${booking.providerBookingId}...`);

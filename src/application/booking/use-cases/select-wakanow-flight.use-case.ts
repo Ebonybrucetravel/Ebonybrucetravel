@@ -38,8 +38,6 @@ export class SelectWakanowFlightUseCase {
       throw new BadRequestException('Invalid selectData (too short). Please search for flights again.');
     }
 
-    // ✅ A long selectData is always a caller bug — the frontend has fed back
-    //    the token returned by a previous /select. Fail loudly at the boundary.
     if (selectData.length > 500) {
       this.logger.error(
         `❌ Refusing /select with long selectData (${selectData.length} chars). ` +
@@ -51,16 +49,27 @@ export class SelectWakanowFlightUseCase {
       );
     }
 
-    this.logger.log(`SelectData preview: ${selectData.substring(0, 50)}...`);
-
-    const selectDataVariants = this.generateSelectDataVariants(selectData, longTokenFromDto);
-    this.logger.log(`Generated ${selectDataVariants.length} SelectData variants to try`);
-
     let lastError: any = null;
-    let selectResponse = null;
+    let selectResponse: any = null;
     let hasRefreshed = false;
 
-    for (let variantIndex = 0; variantIndex < selectDataVariants.length; variantIndex++) {
+    this.logger.log(`SelectData preview: ${selectData.substring(0, 50)}...`);
+
+    // ✅ Return cached /select response if this short token was already used
+    const cached = this.wakanowService.getCachedSelectByToken(
+      selectData,
+      bookingIdFromDto,
+      targetCurrency,
+    );
+    if (cached) {
+      this.logger.log('✅ Using cached select response — skipping Wakanow /select');
+      selectResponse = cached;
+    }
+
+    if (!selectResponse) {
+      const selectDataVariants = this.generateSelectDataVariants(selectData, longTokenFromDto);
+      this.logger.log(`Generated ${selectDataVariants.length} SelectData variants to try`);
+      for (let variantIndex = 0; variantIndex < selectDataVariants.length; variantIndex++) {
       const variant = selectDataVariants[variantIndex];
       this.logger.log(`Trying variant ${variantIndex + 1}/${selectDataVariants.length}: ${variant.name}`);
 
@@ -88,13 +97,12 @@ export class SelectWakanowFlightUseCase {
           const errorMsg = error?.message?.toLowerCase() || '';
           const errorString = JSON.stringify(error)?.toLowerCase() || '';
 
-          const isExpired = errorMsg.includes('expired') ||
-                            errorMsg.includes('selectdata') ||
-                            errorMsg.includes('bad request') ||
-                            errorMsg.includes('an error has occured') ||
-                            errorMsg.includes('selected flights not available') ||
-                            errorString.includes('expired') ||
-                            errorString.includes('selectdata');
+          const isExpired =
+          errorMsg.includes('expired') ||
+          errorMsg.includes('selection has expired') ||
+          errorMsg.includes('not selected') ||
+          errorMsg.includes('no longer valid') ||
+          errorMsg.includes('selected flights not available');
 
           if (isExpired) {
             this.logger.warn(`⚠️ Variant ${variant.name} expired`);
@@ -109,8 +117,11 @@ export class SelectWakanowFlightUseCase {
                 const freshResults = await this.wakanowService.searchFlights(mappedSearchParams);
                 
                 if (freshResults && freshResults.length > 0) {
-                  const idx = flightIndex || 0;
-                  const matchingFlight = freshResults[idx] || freshResults[0];
+                  const matchingFlight =
+                    freshResults.find((f: any) => f.SelectData === selectData) ||
+                    freshResults.find((f: any) => f.FareSourceCode === fareSourceCodeFromDto) ||
+                    freshResults.find((f: any) => f.BookingId === bookingIdFromDto) ||
+                    freshResults[0];
                   
                   if (matchingFlight?.SelectData) {
                     this.logger.log(`✅ Found fresh selectData, retrying...`);
@@ -158,6 +169,7 @@ export class SelectWakanowFlightUseCase {
         break;
       }
     }
+    } 
 
     if (!selectResponse) {
       this.logger.error('All attempts failed');
@@ -462,41 +474,17 @@ this.logger.log(`Long token length: ${longToken?.length || 0}`);
       longToken?: string,
     ): Array<{ name: string; data: string }> {
       const variants: Array<{ name: string; data: string }> = [];
-  
+
       if (originalSelectData && originalSelectData.length <= 500) {
         variants.push({ name: 'Original', data: originalSelectData });
       }
-  
-      const trimmed = originalSelectData?.trim();
-      if (
-        trimmed &&
-        trimmed !== originalSelectData &&
-        trimmed.length > 10 &&
-        trimmed.length <= 500 &&
-        !variants.some(v => v.data === trimmed)
-      ) {
-        variants.push({ name: 'Trimmed', data: trimmed });
-      }
-  
-      const compressed = originalSelectData?.replace(/\s+/g, '');
-      if (
-        compressed &&
-        compressed !== originalSelectData &&
-        compressed.length > 10 &&
-        compressed.length <= 500 &&
-        !variants.some(v => v.data === compressed)
-      ) {
-        variants.push({ name: 'Compressed', data: compressed });
-      }
-  
-      // ❌ LongToken is a /select RESPONSE token, not valid /select INPUT.
-      //    Never push it as a variant.
+
       if (longToken && longToken.length > 200) {
         this.logger.warn(
           `Ignoring LongToken (${longToken.length} chars) — not valid /select input`,
         );
       }
-  
+
       this.logger.log(`Generated ${variants.length} SelectData variants`);
       return variants;
     }

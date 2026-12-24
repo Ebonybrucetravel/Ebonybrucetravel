@@ -319,7 +319,7 @@ export class WakanowService {
   private airportsCache: WakanowAirport[] | null = null;
   private airportsCacheTime: Date | null = null;
   private selectDataCache: Map<string, { response: WakanowSelectResponse; timestamp: number }> = new Map();
-  private readonly SELECT_CACHE_TTL = 5 * 60 * 1000; // 5 minutes
+  private readonly SELECT_CACHE_TTL = 30 * 60 * 1000; 
 
   private searchCache: Map<string, { results: WakanowSearchResult[]; timestamp: number }> = new Map();
   private readonly SEARCH_CACHE_TTL = 5 * 60 * 1000; // 5 minutes
@@ -494,6 +494,14 @@ export class WakanowService {
     else if (response.status >= 500) httpStatus = HttpStatus.SERVICE_UNAVAILABLE;
 
     throw new HttpException({ message, error: context }, httpStatus);
+  }
+
+  getCachedSelectByToken(token: string, bookingId?: string, currency = 'NGN'): WakanowSelectResponse | null {
+    const hash = require('crypto')
+      .createHash('sha256')
+      .update(`${token}|${bookingId ?? ''}|${currency}`)
+      .digest('hex');
+    return this.getCachedSelect(hash);
   }
 
   private getCachedSelect(selectDataHash: string): WakanowSelectResponse | null {
@@ -742,7 +750,7 @@ export class WakanowService {
 
     const selectDataHash = require('crypto')
     .createHash('sha256')
-    .update(request.SelectData)
+    .update(`${request.SelectData}|${request.BookingId ?? ''}|${request.TargetCurrency ?? 'NGN'}`)
     .digest('hex');
     
     // Check cache
@@ -854,31 +862,28 @@ export class WakanowService {
        
           if (response.status >= 500) {
             const lower = (errorText || '').toLowerCase();
-  
-            // ✅ Wakanow returns HTTP 500 with {"Message":"Bad Request"} when the
-            //    SelectData is stale/expired. Treat that as an expired selection
-            //    so the use case's auto-refresh can fire.
             const isStaleSelection =
-              lower.includes('bad request') ||
-              lower.includes('expired') ||
-              lower.includes('not selected');
-  
+              lower.includes('session expired') ||
+              lower.includes('selection has expired') ||
+              lower.includes('not selected by you') ||
+              lower.includes('no longer valid');
+
             this.logger.error(
               `🚨 /select 5xx | variant=${variant.name} (${variant.data.length} chars) | ` +
               `status=${response.status} | stale=${isStaleSelection} | ` +
               `body=${errorText.substring(0, 300)}`,
             );
-  
+
             if (isStaleSelection) {
               lastError = new BadRequestException(
                 'Your flight selection has expired. Please search for flights again.',
               );
-              continue; // try next variant (or let use case auto-refresh)
+              continue;
             }
-  
+
             throw new HttpException(
-              'Wakanow flight selection service is temporarily unavailable',
-              HttpStatus.SERVICE_UNAVAILABLE,
+              `Wakanow /select returned ${response.status}: ${errorText.substring(0, 200)}`,
+              HttpStatus.BAD_GATEWAY,
             );
           }
 
@@ -948,28 +953,17 @@ export class WakanowService {
     longToken?: string,
   ): Array<{ name: string; data: string }> {
     const variants: Array<{ name: string; data: string }> = [];
-  
+
     if (originalSelectData && originalSelectData.length <= 500) {
       variants.push({ name: 'Original', data: originalSelectData });
     }
-  
-    const trimmed = originalSelectData?.trim();
-    if (
-      trimmed &&
-      trimmed !== originalSelectData &&
-      trimmed.length > 10 &&
-      trimmed.length <= 500
-    ) {
-      variants.push({ name: 'Trimmed', data: trimmed });
-    }
-  
 
     if (longToken && longToken.length > 200) {
       this.logger.warn(
         `Ignoring LongToken (${longToken.length} chars) — not valid /select input`,
       );
     }
-  
+
     this.logger.log(`Generated ${variants.length} valid SelectData variants`);
     return variants;
   }

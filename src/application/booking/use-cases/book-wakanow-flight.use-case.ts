@@ -70,10 +70,14 @@ export class BookWakanowFlightUseCase {
       this.logger.log(`🔍 Passenger ${idx + 1} normalized DOB: "${p.dateOfBirth}"`);
     });
   
-    // ✅ Use the SelectData from the DTO directly (frontend already called /select)
-    // The frontend has already called selectFlight() and got valid SelectData
     this.logger.log('✅ Using SelectData from DTO (frontend already called selectFlight)');
-    const heldSelectData = selectData; 
+    const heldSelectData =
+      (dto.bookingData as any)?.longToken ||
+      (dto.bookingData as any)?.wakanowSelectData ||
+      (dto.bookingData as any)?.bookingData ||
+      (dto.bookingData as any)?.selectData ||
+      (dto as any).wakanowLongToken ||
+      selectData;
   
     const initialWakanowPassengers: WakanowPassengerDetail[] = normalizedPassengers.map((p) => {
       const detail: any = {
@@ -463,82 +467,17 @@ const isExplicitlyExpired =
   wakanowMessage.includes('expired') ||
   wakanowMessage.includes('selection has expired');
 
-if (isExplicitlyExpired) {
-          
-          this.logger.warn(`⚠️ Selection expired for BookingId: ${currentBookingId}, attempting to refresh...`);
+  if (isExplicitlyExpired) {
   
-        
-          try {
-
-            const candidateTokens: Array<string | undefined> = [
-              (dto as any).originalSelectData,
-              dto.bookingData?.originalSelectData,
-              dto.bookingData?.originalShortToken,
-              (dto as any).originalShortToken,
-            ];
-            
-            const originalShortToken = candidateTokens.find(
-              (t): t is string => typeof t === 'string' && t.length > 0
-            );
-            
-            if (!originalShortToken) {
-              this.logger.error('❌ No original short token available for refresh. Cannot refresh selection.');
-              throw new BadRequestException(
-                'Your flight selection has expired. Please search for flights again and complete the booking promptly.'
-              );
-            }
-            
-            const isShort = originalShortToken.length < 500;
-            this.logger.log(`🔄 Refreshing selection with ${isShort ? 'SHORT' : 'LONG'} token (length: ${originalShortToken.length})...`);
-            
-            if (!isShort) {
-              this.logger.warn('⚠️ Using LONG token for refresh - this will fail. Ensure frontend passes originalShortToken in bookingData');
-            }
-            
-            const freshSelectResponse = await this.wakanowService.selectFlight({
-              SelectData: originalShortToken,
-              TargetCurrency: dto.targetCurrency || 'NGN',
-            });
-  
-            this.logger.log(`✅ Refreshed selection. New BookingId: ${freshSelectResponse.BookingId}`);
-            this.logger.log(`✅ New SelectData length: ${freshSelectResponse.SelectData?.length || 0}`);
-  
-          
-            currentRequest = {
-              ...currentRequest,
-              BookingId: freshSelectResponse.BookingId,
-              BookingItemModels: [{
-                ...currentRequest.BookingItemModels[0],
-                BookingData: freshSelectResponse.SelectData,
-                BookingId: freshSelectResponse.BookingId,
-              }],
-            };
-            
-            currentBookingId = freshSelectResponse.BookingId;
-  
-            // ✅ Update the booking reference in the database if it exists
-            try {
-              await this.updateBookingBookingId(bookingId, freshSelectResponse.BookingId);
-              this.logger.log(`✅ Updated booking record with new BookingId: ${freshSelectResponse.BookingId}`);
-            } catch (updateError) {
-              this.logger.warn(`⚠️ Could not update booking record: ${updateError.message}`);
-            }
-  
-            // ✅ Retry the booking with fresh data
-            this.logger.log(`🔄 Retrying booking with fresh session...`);
-            
-            // Don't increment attempt - we want to retry with the fresh session
-            continue;
-  
-          } catch (refreshError) {
-            this.logger.error('❌ Failed to refresh selection:', refreshError);
-            
-            // If refresh fails, throw the original error
-            throw new BadRequestException(
-              'Your flight selection has expired. Please search for flights again and complete the booking promptly.'
-            );
-          }
-        }
+    this.logger.error(
+      `❌ Selection expired for BookingId: ${currentBookingId}. ` +
+      `Short token already consumed — aborting refresh. ` +
+      `Original token length=${(dto as any).originalShortToken?.length || dto.bookingData?.originalShortToken?.length || 0}`,
+    );
+    throw new BadRequestException(
+      'Your flight selection has expired. Please search for flights again and complete the booking promptly.',
+    );
+  }
   
         // ✅ Handle server errors with retry
         if ((errorStatus === 500 || errorStatus === 0 || errorStatus === 502 || errorStatus === 503) && attempt < this.MAX_RETRIES) {
