@@ -475,16 +475,41 @@ export class WakanowService {
       );
     }
 
-    if (
-      message.includes('expired') ||
-      message.includes('invalid') ||
-      message.includes('No Itinerary found')
-    ) {
-      throw new HttpException(
-        { message: 'Your flight selection has expired. Please search again.', error: context },
-        HttpStatus.GONE,
-      );
-    }
+        // ✅ Only treat explicit expiry messages as "selection expired"
+        const lowerMsg = message.toLowerCase();
+        if (
+          lowerMsg.includes('expired') ||
+          lowerMsg.includes('no itinerary found') ||
+          lowerMsg.includes('not selected by you') ||
+          lowerMsg.includes('selection has expired')
+        ) {
+          throw new HttpException(
+            { message: 'Your flight selection has expired. Please search again.', error: context },
+            HttpStatus.GONE,
+          );
+        }
+    
+       
+        if (parsed?.ModelState && typeof parsed.ModelState === 'object') {
+          const fieldErrors = Object.entries(parsed.ModelState as Record<string, any>)
+            .map(([field, msgs]) =>
+              `${field}: ${Array.isArray(msgs) ? msgs.join(', ') : String(msgs)}`,
+            )
+            .join(' | ');
+          this.logger.error(`🚨 Wakanow validation error: ${fieldErrors}`);
+          throw new HttpException(
+            { message: `Wakanow validation failed: ${fieldErrors}`, error: context },
+            HttpStatus.BAD_REQUEST,
+          );
+        }
+    
+       
+        if (lowerMsg.includes('invalid')) {
+          throw new HttpException(
+            { message: `Wakanow rejected the request: ${message}`, error: context },
+            HttpStatus.BAD_REQUEST,
+          );
+        }
 
     let httpStatus = HttpStatus.INTERNAL_SERVER_ERROR;
     if (response.status === 400) httpStatus = HttpStatus.BAD_REQUEST;
@@ -1089,10 +1114,20 @@ export class WakanowService {
                 if (!p.MiddleName && (p.middleName || p.middle_name)) {
                   p.MiddleName = p.middleName || p.middle_name;
                 }
+                if (typeof p.Address === 'string') p.Address = p.Address.trim().substring(0, 40);
+                if (typeof p.City === 'string') p.City = p.City.trim().substring(0, 40);
+                if (typeof p.Country === 'string') p.Country = p.Country.trim().substring(0, 40);
+                if (typeof p.PostalCode === 'string') p.PostalCode = p.PostalCode.trim().substring(0, 10);
+                if (typeof p.CountryCode === 'string' && p.CountryCode.length > 2) {
+                  p.CountryCode = p.CountryCode.trim().toUpperCase().substring(0, 2);
+                }
+                if (typeof p.FirstName === 'string') p.FirstName = p.FirstName.trim();
+                if (typeof p.LastName === 'string') p.LastName = p.LastName.trim();
+                if (typeof p.MiddleName === 'string') p.MiddleName = p.MiddleName.trim();
               }
             }
       
-            // ✅ FIX E: Final payload log so the next 400 tells us exactly which field is wrong.
+            
             this.logger.log('📤 /book FINAL PAYLOAD TO WAKANOW:', {
               BookingId: request.BookingId,
               passengerCount: request.PassengerDetails?.length || 0,
