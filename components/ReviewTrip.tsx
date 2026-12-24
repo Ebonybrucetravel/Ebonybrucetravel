@@ -6,6 +6,8 @@ import type { SearchResult, SearchParams, PassengerInfo, User, Booking } from '.
 import { userApi, ApiError, hotelApi } from '../lib/api';
 import { formatPrice, currencySymbol } from '../lib/utils';
 import toast from 'react-hot-toast';
+import countries from 'i18n-iso-countries';
+import enLocale from 'i18n-iso-countries/langs/en.json';
 
 // ✅ Extended Booking type - adds missing price fields
 type ExtendedBooking = Booking & {
@@ -149,6 +151,19 @@ interface ReviewTripProps {
   productType?: 'FLIGHT_INTERNATIONAL' | 'HOTEL' | 'CAR_RENTAL';
   createdBooking?: Booking | null;
 }
+
+countries.registerLocale(enLocale);
+
+// ✅ Full ISO 3166-1 alpha-2 country list (~249 countries) — official English names
+const COUNTRY_OPTIONS: Array<{ code: string; name: string }> = Object.entries(
+  countries.getNames('en', { select: 'official' }),
+)
+  .map(([code, name]) => ({ code, name: name as string }))
+  .sort((a, b) => a.name.localeCompare(b.name));
+
+const COUNTRY_CODE_TO_NAME: Record<string, string> = Object.fromEntries(
+  COUNTRY_OPTIONS.map(c => [c.code, c.name]),
+);
 
 // ==================== AIRPORT COUNTRY MAPPING ====================
 const AIRPORT_COUNTRY_MAP: Record<string, string> = {
@@ -2178,7 +2193,6 @@ const formatDateForWakanow = (dateStr: string): string => {
   return dateStr;
 };
 
-// ✅ Address validation — ONLY for Wakanow (Duffel doesn't require an address)
 if (isWakanow) {
   if (!passportAddress || !passportAddress.trim()) {
     alert('Address is required for booking. Please enter your address.');
@@ -2190,8 +2204,8 @@ if (isWakanow) {
     setIsBooking(false);
     return;
   }
-  if (!passportCountry || !passportCountry.trim()) {
-    alert('Country is required for booking. Please enter your country.');
+  if (!passportCountryCode || !passportCountryCode.trim()) {
+    alert('Country is required for booking. Please select your country.');
     setIsBooking(false);
     return;
   }
@@ -2199,6 +2213,10 @@ if (isWakanow) {
     alert('Postal code is required for booking. Please enter your postal code.');
     setIsBooking(false);
     return;
+  }
+  // ✅ Ensure the name matches the selected code
+  if (!passportCountry || !passportCountry.trim()) {
+    setPassportCountry(COUNTRY_CODE_TO_NAME[passportCountryCode] || '');
   }
 }
 
@@ -2902,36 +2920,31 @@ const tripNights = (() => {
                         required
                       />
                     </div>
-                    <div>
-                      <label className="block text-xs font-medium text-gray-500 mb-1">
-                        Country <span className="text-red-500">*</span>
-                      </label>
-                      <input
-                        type="text"
-                        value={passportCountry}
-                        onChange={(e) => setPassportCountry(e.target.value)}
-                        className={inputCls}
-                        placeholder="Nigeria"
-                        required
-                      />
-                    </div>
-                    <div>
-                    <label className="block text-xs font-medium text-gray-500 mb-1">
-                        Country Code (ISO 2-letter) <span className="text-red-500">*</span>
-                      </label>
-                      <input
-                        type="text"
-                        value={passportCountryCode}
-                        onChange={(e) => setPassportCountryCode(e.target.value.toUpperCase().slice(0, 2))}
-                        className={inputCls}
-                        placeholder="NG"
-                        maxLength={2}
-                        required
-                      />
-                      <p className="text-[10px] text-gray-400 mt-1">
-                        e.g., NG for Nigeria, GB for UK, US for USA
-                      </p>
-                    </div>
+                    <div className="md:col-span-2">
+  <label className="block text-xs font-medium text-gray-500 mb-1">
+    Country <span className="text-red-500">*</span>
+  </label>
+  <select
+    value={passportCountryCode}
+    onChange={(e) => {
+      const code = e.target.value;
+      setPassportCountryCode(code);
+      setPassportCountry(COUNTRY_CODE_TO_NAME[code] || '');
+    }}
+    className={inputCls}
+    required
+  >
+    <option value="">Select your country</option>
+    {COUNTRY_OPTIONS.map(c => (
+      <option key={c.code} value={c.code}>
+        {c.name}
+      </option>
+    ))}
+  </select>
+  <p className="text-[10px] text-gray-400 mt-1">
+    This sets both the country name and ISO 2-letter code sent to the airline.
+  </p>
+</div>
                   </div>
                 </div>
               )}
@@ -3075,17 +3088,25 @@ const tripNights = (() => {
         </p>
       </div>
       <div className="md:col-span-2">
-        <label className="block text-xs font-medium text-gray-500 mb-1">
-          Passport Issue Country
-        </label>
-        <input
-          type="text"
-          value={passportIssueCountry}
-          onChange={(e) => setPassportIssueCountry(e.target.value)}
-          className={inputCls}
-          placeholder="NG"
-        />
-      </div>
+  <label className="block text-xs font-medium text-gray-500 mb-1">
+    Passport Issue Country
+  </label>
+  <select
+    value={passportIssueCountry}
+    onChange={(e) => setPassportIssueCountry(e.target.value)}
+    className={inputCls}
+  >
+    <option value="">Select country</option>
+    {COUNTRY_OPTIONS.map(c => (
+      <option key={c.code} value={c.code}>
+        {c.name} ({c.code})
+      </option>
+    ))}
+  </select>
+  <p className="text-[10px] text-gray-400 mt-1">
+    Country that issued your passport.
+  </p>
+</div>
     </div>
   </div>
 )}
@@ -3127,23 +3148,26 @@ const tripNights = (() => {
         />
       </div>
       <div className="md:col-span-2">
-        <label className="block text-xs font-medium text-gray-500 mb-1">
-          Passport Issuing Country (ISO 2-letter code) <span className="text-red-500">*</span>
-        </label>
-        <input
-          type="text"
-          value={duffelPassportIssuingCountry}
-          onChange={(e) => setDuffelPassportIssuingCountry(e.target.value.toUpperCase().slice(0, 2))}
-          className={inputCls}
-          placeholder="NG"
-          maxLength={2}
-          required
-        />
-        <p className="text-[10px] text-gray-400 mt-1">
-          Enter the 2-letter country code (e.g., NG for Nigeria, GB for UK, US for USA)
-        </p>
-      </div>
-    </div>
+  <label className="block text-xs font-medium text-gray-500 mb-1">
+    Passport Issuing Country <span className="text-red-500">*</span>
+  </label>
+  <select
+    value={duffelPassportIssuingCountry}
+    onChange={(e) => setDuffelPassportIssuingCountry(e.target.value)}
+    className={inputCls}
+    required
+  >
+    <option value="">Select country</option>
+    {COUNTRY_OPTIONS.map(c => (
+      <option key={c.code} value={c.code}>
+        {c.name} ({c.code})
+      </option>
+    ))}
+  </select>
+  <p className="text-[10px] text-gray-400 mt-1">
+    Country that issued your passport.
+  </p>
+</div>    </div>
   </div>
 )}
 

@@ -1475,57 +1475,47 @@ if (productType === "FLIGHT_INTERNATIONAL" || productType === "FLIGHT_DOMESTIC")
     });
   
     if (body.selectData && body.selectData.length < 500) {
-      console.error(
-        '❌ useBooking: SelectData is SHORT before /book. This should not happen after the frontend fix. ' +
-        'Calling /select a second time to recover the long blob... ' +
-        'If you see this log, the item reached useBooking without _wakanowData.longToken set.',
-        {
-          shortLength: body.selectData.length,
-          itemHasWakanowData: !!(item as any)._wakanowData,
-          itemLongTokenLength: (item as any)._wakanowData?.longToken?.length,
-        },
-      );
-      try {
-        const { selectWakanowFlight } = await import('@/lib/wakanow-api');
-        const refreshResult = await selectWakanowFlight(body.selectData, 'NGN');
-    
-        const longBlob =
-          (refreshResult?.data as any)?.longToken ||
-          (refreshResult?.data as any)?.wakanowSelectData ||
-          (refreshResult?.data as any)?.bookingData ||
-          (refreshResult?.data as any)?.selectData;
-    
-        const newBookingId =
-          (refreshResult?.data as any)?.booking_id ||
-          (refreshResult?.data as any)?.bookingId;
-    
-        if (longBlob && longBlob.length > 500) {
-          console.log('✅ useBooking: recovered LONG SelectData just in time', {
-            from: body.selectData.length,
-            to: longBlob.length,
-            newBookingId,
-          });
-          body.selectData = longBlob;
-          body.bookingData.selectData = longBlob;
-          (item as any).selectData = longBlob;
-          (item as any).wakanowSelectData = longBlob;
-    
-          // ✅ Update bookingId too — must be from the same select response
-          if (newBookingId) {
-            body.bookingId = newBookingId;
-            body.pnrNumber = newBookingId;
-            body.bookingData.bookingId = newBookingId;
-            body.bookingData.pnrNumber = newBookingId;
-            body.bookingData.wakanowBookingId = newBookingId;
-            (item as any).bookingId = newBookingId;
-          }
-        } else {
-          console.error('❌ Still no long blob in select response:', {
-            keys: refreshResult?.data ? Object.keys(refreshResult.data) : null,
-          });
-        }
-      } catch (e) {
-        console.error('❌ Failed to recover long SelectData:', e);
+      // ✅ PERMANENT FIX: read the long token from every place it may live
+      //    instead of calling /select again with the consumed short token.
+      const longCandidates = [
+        (item as any).wakanowLongToken,
+        (item as any)._wakanowData?.longToken,
+        (item as any).bookingData?.longToken,
+        (item as any).bookingData?.bookingData,
+        (item as any).bookingData?.wakanowSelectData,
+        (item as any).wakanowSelectData,
+        typeof (item as any).bookingData === 'string' ? (item as any).bookingData : null,
+        typeof window !== 'undefined' ? sessionStorage.getItem('wakanow_long_token') : null,
+        typeof window !== 'undefined' ? sessionStorage.getItem('wakanow_held_booking_data') : null,
+      ].filter((t): t is string => typeof t === 'string' && t.length > 0);
+
+      const longToken = longCandidates.find((t) => t.length > 500);
+
+      if (longToken) {
+        console.log('✅ useBooking: recovered long token without /select', {
+          from: body.selectData.length,
+          to: longToken.length,
+        });
+        body.selectData = longToken;
+        body.bookingData.selectData = longToken;
+        (item as any).wakanowLongToken = longToken;
+      } else {
+        console.error(
+          '❌ useBooking: no long token available anywhere — aborting instead of sending short token to /select',
+          {
+            shortLen: body.selectData.length,
+            checkedFields: {
+              wakanowLongToken: !!(item as any).wakanowLongToken,
+              _wakanowDataLongToken: !!(item as any)._wakanowData?.longToken,
+              bookingDataLongToken: !!(item as any).bookingData?.longToken,
+              sessionStorage_long: typeof window !== 'undefined' && !!sessionStorage.getItem('wakanow_long_token'),
+              sessionStorage_held: typeof window !== 'undefined' && !!sessionStorage.getItem('wakanow_held_booking_data'),
+            },
+          },
+        );
+        throw new Error(
+          'Flight selection expired. Please search and select the flight again.',
+        );
       }
     }
   }

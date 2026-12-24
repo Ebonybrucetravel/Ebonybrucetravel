@@ -839,7 +839,36 @@ const ensureTermsExist = async (
     return item;
   }
 
-  // ✅ FIX 1: If selectData is long, try to recover the short token
+  
+  const existingLong =
+    (item as any).wakanowLongToken ||
+    (item as any)._wakanowData?.longToken ||
+    (item as any).bookingData?.longToken ||
+    (item as any).bookingData?.bookingData ||
+    (item as any).bookingData?.wakanowSelectData ||
+    (typeof window !== 'undefined' ? sessionStorage.getItem('wakanow_long_token') : null) ||
+    (typeof window !== 'undefined' ? sessionStorage.getItem('wakanow_held_booking_data') : null);
+
+  if (existingLong && typeof existingLong === 'string' && existingLong.length > 500) {
+    console.log('✅ ensureTermsExist: LONG token already present — skipping /select', {
+      longLen: existingLong.length,
+      shortLen: item.selectData?.length,
+    });
+    return {
+      ...item,
+      selectData: item.selectData,
+      wakanowSelectData: item.selectData,
+      wakanowLongToken: existingLong,
+      _wakanowData: {
+        ...(item as any)._wakanowData,
+        select_data: item.selectData,
+        selectData: item.selectData,
+        longToken: existingLong,
+        booking_id: (item as any)._wakanowData?.booking_id || (item as any).bookingId,
+      },
+    };
+  }
+
   if (item.selectData.length > 500) {
     const wd = (item as any)._wakanowData;
     const recovered =

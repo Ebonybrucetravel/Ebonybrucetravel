@@ -2290,46 +2290,46 @@ const _searchImpl = async (params: SearchParams) => {
     }
     
 
-if (isWakanowItem) {
-  try {
-    const selectDataValue = (item as any).selectData;
+    if (isWakanowItem) {
+      try {
+        const selectDataValue = (item as any).selectData;
+        const existingLongToken =
+          (item as any).wakanowLongToken ||
+          (item as any)._wakanowData?.longToken ||
+          (item as any).bookingData?.longToken ||
+          (item as any).bookingData?.bookingData ||
+          (item as any).bookingData?.wakanowSelectData ||
+          (typeof window !== 'undefined' ? sessionStorage.getItem('wakanow_long_token') : null) ||
+          (typeof window !== 'undefined' ? sessionStorage.getItem('wakanow_held_booking_data') : null);
     
+        if (existingLongToken && existingLongToken.length > 500) {
+          console.log('✅ Already have LONG token — skipping /select', {
+            longLen: existingLongToken.length,
+          });
+          (itemWithMessages as any).wakanowLongToken = existingLongToken;
+          (itemWithMessages as any)._wakanowData = {
+            ...(item as any)._wakanowData,
+            longToken: existingLongToken,
+            bookingData: existingLongToken,
+            select_data: (item as any).selectData,
+            booking_id: (item as any).bookingId,
+          };
+          setSelectedItem(itemWithMessages);
+          return;
+        }
+        const hasLongAlready =
+        (item as any).wakanowLongToken?.length > 500 ||
+        (item as any)._wakanowData?.longToken?.length > 500 ||
+        (item as any).bookingData?.longToken?.length > 500;
   
-    const existingWakanowData = (item as any)._wakanowData;
-    const existingSelectData = existingWakanowData?.select_data || existingWakanowData?.selectData || '';
-    
-    if (existingSelectData && existingSelectData.length > 10 && existingSelectData.length < 500) {
-      console.log('✅ Already have held selectData, skipping API call');
-      (itemWithMessages as any)._wakanowData = existingWakanowData;
-      (itemWithMessages as any).heldSelectData = existingSelectData;
-      setSelectedItem(itemWithMessages);
-      return;
-    }
-    
-
-    if ((item as any).priceBreakdown && !existingSelectData) {
-      console.log('⚠️ Have priceBreakdown but no select_data, calling select...');
-    }
-    
-    if ((item as any).fare_rules?.length > 0 && existingSelectData) {
-      console.log('✅ Already have fare_rules, skipping API call');
-      setSelectedItem(item);
-      return;
-    }
-    
-
-    if ((item as any).slices?.length > 0 && existingSelectData) {
-      console.log('✅ Already have slices, skipping API call');
-      setSelectedItem(item);
-      return;
-    }
-    
-    const isValidSelectData = selectDataValue && 
-                             typeof selectDataValue === 'string' && 
-                             selectDataValue.length > 10 && 
-                             selectDataValue.length < 500;
-
-    if (isValidSelectData) {
+      const isValidSelectData =
+        !hasLongAlready &&
+        selectDataValue &&
+        typeof selectDataValue === 'string' &&
+        selectDataValue.length > 10 &&
+        selectDataValue.length < 500;
+  
+      if (isValidSelectData) {
       console.log('📝 Fetching custom_messages from SELECT endpoint (length: ' + selectDataValue.length + ')');
       
       try {
@@ -2338,16 +2338,22 @@ if (isWakanowItem) {
         
         if (result?.data) {
           // ✅ 1. Get the SHORT token (refresh-only)
-          const shortSelectData = result.data.select_data || '';
-          const bookingId = result.data.booking_id || '';
+          const shortSelectData =
+            result.data.select_data ||
+            (result.data as any).SelectData ||
+            '';
+          const bookingId =
+            result.data.booking_id ||
+            (result.data as any).bookingId ||
+            '';
         
-          // ✅ 2. Get the LONG blob — backend returns it under wakanowSelectData or bookingData
+          // ✅ 2. Get the LONG blob — backend returns it under longToken / wakanowSelectData / bookingData / selectData
           const longSelectData =
+            (result.data as any).longToken ||
             (result.data as any).wakanowSelectData ||
             (result.data as any).bookingData ||
             (result.data as any).selectData ||
             '';
-        
           console.log('🔑 Select response tokens:', {
             shortLen: shortSelectData?.length,
             longLen: longSelectData?.length,
