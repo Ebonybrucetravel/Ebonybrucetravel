@@ -661,22 +661,132 @@ export class ResendService {
         });
       }
 
-      // ==================== HOTEL EXTRACTION ====================
-      if (isHotel && bookingData) {
-        data.bookingDetails = {
-          ...data.bookingDetails,
-          hotelName: data.bookingDetails?.hotelName || bookingData?.hotelName || 'Hotel',
-          hotelAddress: data.bookingDetails?.hotelAddress || bookingData?.hotelAddress || '',
-          hotelCity: data.bookingDetails?.hotelCity || bookingData?.hotelCity || '',
-          hotelCountry: data.bookingDetails?.hotelCountry || bookingData?.hotelCountry || '',
-          checkInDate: data.bookingDetails?.checkInDate || bookingData?.checkInDate || '',
-          checkOutDate: data.bookingDetails?.checkOutDate || bookingData?.checkOutDate || '',
-          roomType: data.bookingDetails?.roomType || bookingData?.roomType || 'Standard Room',
-          hotelRating: data.bookingDetails?.hotelRating || bookingData?.hotelRating || null,
-          hotelPhone: data.bookingDetails?.hotelPhone || bookingData?.hotelPhone || '',
-          hotelOfferId: bookingData?.offerId || bookingData?.hotelOfferId || 'N/A',
-        };
-      }
+           // ==================== HOTEL EXTRACTION ====================
+           if (isHotel) {
+            const hotelDetails = bookingData?.hotelDetails || {};
+            const providerBooking = providerData?.hotelBookings?.[0] || {};
+            const providerHotel = providerBooking.hotel || {};
+            const providerOffer = providerBooking.hotelOffer || {};
+            const providerRoom = providerOffer.room || {};
+    
+            const providerRoomDesc =
+              (typeof providerRoom.description === 'string'
+                ? providerRoom.description
+                : providerRoom.description?.text) || '';
+    
+            const providerAddress =
+              (Array.isArray(providerHotel.address?.lines)
+                ? providerHotel.address.lines.join(', ')
+                : providerHotel.address?.lines) ||
+              providerHotel.address?.line1 ||
+              '';
+    
+            data.bookingDetails = {
+              ...data.bookingDetails,
+              hotelName:
+                data.bookingDetails?.hotelName ||
+                providerHotel.name ||
+                (hotelDetails.hotelName && hotelDetails.hotelName !== 'Hotel'
+                  ? hotelDetails.hotelName
+                  : '') ||
+                bookingData?.hotelName ||
+                'Hotel',
+              hotelAddress:
+                data.bookingDetails?.hotelAddress ||
+                providerAddress ||
+                hotelDetails.hotelAddress ||
+                bookingData?.hotelAddress ||
+                '',
+              hotelCity:
+                data.bookingDetails?.hotelCity ||
+                providerHotel.cityCode ||
+                providerHotel.address?.cityName ||
+                hotelDetails.hotelCity ||
+                bookingData?.hotelCity ||
+                '',
+              hotelCountry:
+                data.bookingDetails?.hotelCountry ||
+                providerHotel.countryCode ||
+                hotelDetails.hotelCountry ||
+                bookingData?.hotelCountry ||
+                '',
+              checkInDate:
+                data.bookingDetails?.checkInDate ||
+                bookingData?.checkInDate ||
+                providerOffer.checkInDate ||
+                '',
+              checkOutDate:
+                data.bookingDetails?.checkOutDate ||
+                bookingData?.checkOutDate ||
+                providerOffer.checkOutDate ||
+                '',
+              roomType:
+                data.bookingDetails?.roomType ||
+                providerRoomDesc ||
+                providerRoom.type ||
+                (hotelDetails.roomType && hotelDetails.roomType !== 'F1D'
+                  ? hotelDetails.roomType
+                  : '') ||
+                bookingData?.roomType ||
+                'Standard Room',
+              boardType:
+                data.bookingDetails?.boardType ||
+                hotelDetails.boardType ||
+                bookingData?.boardType ||
+                'Room Only',
+              numberOfRooms:
+                data.bookingDetails?.numberOfRooms ||
+                bookingData?.totalRooms ||
+                providerOffer.roomQuantity ||
+                hotelDetails.numberOfRooms ||
+                1,
+              guests:
+                data.bookingDetails?.guests ||
+                providerOffer.guests?.adults ||
+                (Array.isArray(bookingData?.guests) ? bookingData.guests.length : bookingData?.guests) ||
+                1,
+              hotelRating:
+                data.bookingDetails?.hotelRating ||
+                hotelDetails.hotelRating ||
+                bookingData?.hotelRating ||
+                null,
+              hotelPhone:
+                data.bookingDetails?.hotelPhone ||
+                providerHotel.phone ||
+                hotelDetails.hotelPhone ||
+                bookingData?.hotelPhone ||
+                '',
+              hotelCheckInTime:
+                data.bookingDetails?.hotelCheckInTime ||
+                providerOffer.policies?.checkInOut?.checkIn ||
+                hotelDetails.hotelCheckInTime ||
+                '15:00',
+              hotelCheckOutTime:
+                data.bookingDetails?.hotelCheckOutTime ||
+                providerOffer.policies?.checkInOut?.checkOut ||
+                hotelDetails.hotelCheckOutTime ||
+                '12:00',
+              hotelOfferId:
+                data.bookingDetails?.hotelOfferId ||
+                providerOffer.id ||
+                bookingData?.offerId ||
+                bookingData?.hotelOfferId ||
+                'N/A',
+            } as any;
+    
+            this.logger.log(`✅ Hotel data extracted from provider:`, {
+              hotelName: data.bookingDetails.hotelName,
+              address: data.bookingDetails.hotelAddress,
+              city: data.bookingDetails.hotelCity,
+              country: data.bookingDetails.hotelCountry,
+              roomType: data.bookingDetails.roomType,
+              boardType: data.bookingDetails.boardType,
+              numberOfRooms: data.bookingDetails.numberOfRooms,
+              guests: data.bookingDetails.guests,
+              checkIn: data.bookingDetails.checkInDate,
+              checkOut: data.bookingDetails.checkOutDate,
+            });
+          }
 
       this.logger.log(`📧 Email data summary for ${data.bookingReference}:`, {
         productType: data.productType,
@@ -1289,15 +1399,12 @@ export class ResendService {
             ${detailsSection}
             ${hotelPolicySection}
             <div style="background-color: #f9f9f9; padding: 15px; margin: 20px 0; border-radius: 5px;">
-            <h3 style="margin-top: 0; color: #2c3e50;">${emailIcon(EMAIL_ICONS.money, 'Pricing')}Pricing Summary</h3>
+            <h3 style="margin-top: 0; color: #2c3e50;">${emailIcon(EMAIL_ICONS.money, 'Pricing')}Total Amount</h3>
               <table style="width: 100%; border-collapse: collapse;">
-                <tr><td style="padding: 8px 0; border-bottom: 1px solid #ddd;">Base Price:</td><td style="text-align: right; padding: 8px 0; border-bottom: 1px solid #ddd;">${data.pricing.currency} ${data.pricing.basePrice.toFixed(2)}</td></tr>
-                <tr><td style="padding: 8px 0; border-bottom: 1px solid #ddd;">Service Fee:</td><td style="text-align: right; padding: 8px 0; border-bottom: 1px solid #ddd;">${data.pricing.currency} ${data.pricing.serviceFee.toFixed(2)}</td></tr>
-                <tr><td style="padding: 8px 0; border-bottom: 1px solid #ddd;">Markup:</td><td style="text-align: right; padding: 8px 0; border-bottom: 1px solid #ddd;">${data.pricing.currency} ${data.pricing.markupAmount.toFixed(2)}</td></tr>
-                <tr style="font-weight: bold; font-size: 18px;"><td style="padding: 12px 0; border-top: 2px solid #2c3e50;">Total Amount:</td><td style="text-align: right; padding: 12px 0; border-top: 2px solid #2c3e50;">${data.pricing.currency} ${data.pricing.totalAmount.toFixed(2)}</td></tr>
+                <tr style="font-weight: bold; font-size: 18px;"><td style="padding: 12px 0; border-top: 2px solid #2c3e50;">Total:</td><td style="text-align: right; padding: 12px 0; border-top: 2px solid #2c3e50;">${data.pricing.currency} ${data.pricing.totalAmount.toFixed(2)}</td></tr>
               </table>
-            </div>
-            <div style="background-color: #d1ecf1; border-left: 4px solid #0c5460; padding: 15px; margin: 20px 0; border-radius: 5px;">
+              </div>
+              <div style="background-color: #d1ecf1; border-left: 4px solid #0c5460; padding: 15px; margin: 20px 0; border-radius: 5px;">
               <h3 style="margin-top: 0; color: #0c5460;">What's Next?</h3>
               <p>Your booking is confirmed and you should receive a separate payment receipt shortly.</p>
               <p>You can view your booking details and manage your reservation by logging into your account.</p>
