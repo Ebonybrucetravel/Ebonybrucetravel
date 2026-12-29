@@ -306,7 +306,7 @@ export class ChargeAmadeusHotelMarginUseCase {
         customerName: user.name || passengerInfo?.firstName || 'Valued Customer',
         bookingReference: booking.reference,
         paymentIntentId: paymentIntent.id,
-        amount: paymentIntent.amount_received ?? paymentIntent.amount,
+        amount: Math.round(Number(booking.totalAmount) * 100),
         currency: paymentIntent.currency,
         paymentDate: new Date(),
         paymentMethod: paymentIntent.payment_method_types?.[0] || 'card',
