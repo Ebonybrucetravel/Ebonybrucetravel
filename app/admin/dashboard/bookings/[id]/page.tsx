@@ -139,18 +139,53 @@ export default function BookingDetailsPage() {
 
     if (isHotel) {
       const hotelDetails = bookingData.hotelDetails || {};
-      hotelName = hotelDetails.hotelName || bookingData.hotelName || 'Hotel';
-      hotelAddress = hotelDetails.hotelAddress || bookingData.hotelAddress || '';
-      hotelCity = hotelDetails.hotelCity || bookingData.hotelCity || '';
-      hotelCountry = hotelDetails.hotelCountry || bookingData.hotelCountry || '';
-      checkInDate = bookingData.checkInDate || null;
-      checkOutDate = bookingData.checkOutDate || null;
-      roomType = hotelDetails.roomType || bookingData.roomType || 'Standard Room';
-      boardType = hotelDetails.boardType || bookingData.boardType || 'Room Only';
-      numberOfRooms = bookingData.totalRooms || hotelDetails.numberOfRooms || 1;
-      totalGuests = Array.isArray(bookingData.guests)
-        ? bookingData.guests.length
-        : bookingData.guests || 1;
+      const providerBooking = pd?.hotelBookings?.[0] || {};
+      const providerHotel = providerBooking.hotel || {};
+      const providerOffer = providerBooking.hotelOffer || {};
+      const providerRoom = providerOffer.room || {};
+    
+      const providerRoomDesc =
+        (typeof providerRoom.description === 'string'
+          ? providerRoom.description
+          : providerRoom.description?.text) || '';
+    
+      hotelName =
+        providerHotel.name ||
+        (hotelDetails.hotelName && hotelDetails.hotelName !== 'Hotel'
+          ? hotelDetails.hotelName : null) ||
+        null;
+    
+      hotelAddress =
+        (Array.isArray(providerHotel.address?.lines)
+          ? providerHotel.address.lines.join(', ')
+          : providerHotel.address?.lines) ||
+        hotelDetails.hotelAddress || null;
+    
+      hotelCity =
+        providerHotel.cityCode || providerHotel.address?.cityName ||
+        hotelDetails.hotelCity || null;
+    
+      hotelCountry =
+        providerHotel.countryCode || hotelDetails.hotelCountry || null;
+    
+      checkInDate  = bookingData.checkInDate  || providerOffer.checkInDate  || null;
+      checkOutDate = bookingData.checkOutDate || providerOffer.checkOutDate || null;
+    
+      roomType =
+        providerRoomDesc || providerRoom.type ||
+        (hotelDetails.roomType && hotelDetails.roomType !== 'F1D'
+          ? hotelDetails.roomType : null) || null;
+    
+      boardType = hotelDetails.boardType || bookingData.boardType || null;
+    
+      numberOfRooms =
+        bookingData.totalRooms || providerOffer.roomQuantity ||
+        hotelDetails.numberOfRooms || null;
+    
+      totalGuests =
+        providerOffer.guests?.adults ||
+        (Array.isArray(bookingData.guests) ? bookingData.guests.length : bookingData.guests) ||
+        null;
     }
 
     // ============ CAR RENTAL ============
@@ -662,65 +697,75 @@ export default function BookingDetailsPage() {
                   </div>
                 )}
 
-                {/* ============ HOTEL LAYOUT ============ */}
+                
+                                     {/* ============ HOTEL LAYOUT ============ */}
                 {booking.productType === 'HOTEL' && (
                   <div className="space-y-4">
                     <div className="grid grid-cols-2 gap-4">
-                      <div className="col-span-2">
-                        <p className="text-xs text-gray-500 mb-1">Hotel Name</p>
-                        <p className="font-medium text-gray-900">
-                          {booking.hotelName || 'Hotel'}
-                        </p>
-                      </div>
+                      {booking.hotelName && (
+                        <div className="col-span-2">
+                          <p className="text-xs text-gray-500 mb-1">Hotel Name</p>
+                          <p className="font-medium text-gray-900">{booking.hotelName}</p>
+                        </div>
+                      )}
+
                       {booking.hotelAddress && (
                         <div className="col-span-2">
                           <p className="text-xs text-gray-500 mb-1">Address</p>
                           <p className="font-medium text-gray-900">
-                            {booking.hotelAddress}
-                            {booking.hotelCity ? `, ${booking.hotelCity}` : ''}
-                            {booking.hotelCountry ? `, ${booking.hotelCountry}` : ''}
+                            {[booking.hotelAddress, booking.hotelCity, booking.hotelCountry]
+                              .filter(Boolean)
+                              .join(', ')}
                           </p>
                         </div>
                       )}
-                      <div>
-                        <p className="text-xs text-gray-500 mb-1">Check-in</p>
-                        <p className="font-medium text-gray-900">
-                          {booking.checkInDate
-                            ? new Date(booking.checkInDate).toLocaleDateString('en-GB', {
-                                dateStyle: 'medium',
-                              })
-                            : 'N/A'}
-                        </p>
-                      </div>
-                      <div>
-                        <p className="text-xs text-gray-500 mb-1">Check-out</p>
-                        <p className="font-medium text-gray-900">
-                          {booking.checkOutDate
-                            ? new Date(booking.checkOutDate).toLocaleDateString('en-GB', {
-                                dateStyle: 'medium',
-                              })
-                            : 'N/A'}
-                        </p>
-                      </div>
-                      {booking.roomType && (
+
+                      {booking.checkInDate && (
                         <div>
-                          <p className="text-xs text-gray-500 mb-1">Room Type</p>
-                          <p className="font-medium text-gray-900">{booking.roomType}</p>
+                          <p className="text-xs text-gray-500 mb-1">Check-in</p>
+                          <p className="font-medium text-gray-900">
+                            {new Date(booking.checkInDate).toLocaleDateString('en-GB', {
+                              dateStyle: 'medium',
+                            })}
+                          </p>
                         </div>
                       )}
+
+                      {booking.checkOutDate && (
+                        <div>
+                          <p className="text-xs text-gray-500 mb-1">Check-out</p>
+                          <p className="font-medium text-gray-900">
+                            {new Date(booking.checkOutDate).toLocaleDateString('en-GB', {
+                              dateStyle: 'medium',
+                            })}
+                          </p>
+                        </div>
+                      )}
+
+                      {booking.roomType && (
+                        <div className="col-span-2">
+                          <p className="text-xs text-gray-500 mb-1">Room Type</p>
+                          <p className="font-medium text-gray-900 whitespace-pre-line">
+                            {booking.roomType}
+                          </p>
+                        </div>
+                      )}
+
                       {booking.boardType && (
                         <div>
                           <p className="text-xs text-gray-500 mb-1">Board Type</p>
                           <p className="font-medium text-gray-900">{booking.boardType}</p>
                         </div>
                       )}
-                      {booking.numberOfRooms && (
+
+                      {booking.numberOfRooms != null && (
                         <div>
                           <p className="text-xs text-gray-500 mb-1">Rooms</p>
                           <p className="font-medium text-gray-900">{booking.numberOfRooms}</p>
                         </div>
                       )}
-                      {booking.totalGuests && (
+
+                      {booking.totalGuests != null && (
                         <div>
                           <p className="text-xs text-gray-500 mb-1">Guests</p>
                           <p className="font-medium text-gray-900">{booking.totalGuests}</p>
@@ -729,7 +774,6 @@ export default function BookingDetailsPage() {
                     </div>
                   </div>
                 )}
-
                                 {/* ============ CAR RENTAL LAYOUT ============ */}
                                 {booking.productType === 'CAR_RENTAL' && (
                   <div className="grid grid-cols-2 gap-4">
